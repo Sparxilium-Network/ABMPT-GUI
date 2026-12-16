@@ -1,6 +1,6 @@
 # 開發說明
 
-> 最後修改：2026-12-17 ｜ 基於 commit：`a1d2124`
+> 最後修改：2026-12-17 ｜ 基於 commit：`073d8d9`
 
 [English](../PROJECT-DEV.md) ｜ 繁體中文
 
@@ -15,8 +15,8 @@
 ## 模組
 
 - `src/ssh.rs`：russh 用戶端，演算法與服務相同；`Handler::check_server_key` 記下指紋並與已信任的比對，`connect` 依結果回傳 `UnknownHost`／`HostKeyChanged`。之後開 `abmpt-mcp` 子系統，以 rmcp client（`transport-async-rw`）呼叫工具；`Handle::upload` 在同一條連線另開 `abmpt-upload` channel 傳送 jar；`Handle::download` 開 `abmpt-download` channel，先寫到 `<目的檔>.part`，收齊標頭宣告的位元組數才改名，否則回報中斷。`scan_keys`／`inspect_key` 不解密就讀出私鑰的公開資訊；加密的私鑰沒有註解，改讀同名 `.pub`。
-- `src/main.rs`：Slint 事件迴圈在主執行緒；另一個執行緒跑 tokio，`worker` 每 3 秒讀 `instance_list`、`instance_stats` 與選取實例的 `logs_tail`、`plugin_list`，結果整理成一般資料後以 `slint::invoke_from_event_loop` 寫進主視窗（Model 只能在 UI 執行緒建立）。連線以 `attempt` 編號，過期的結果丟棄。
-- `src/settings_ui.rs`：設定頁（連線、AI tokens、核心 jar、偏好設定、關於）的回呼；設定頁的狀態是 Slint global `SettingsState`，以 `ui.global::<SettingsState>()` 存取，在 UI 執行緒；設定檔與已信任的指紋也只在 UI 執行緒修改。
+- `src/main.rs`：Slint 事件迴圈在主執行緒；另一個執行緒跑 tokio，`worker` 為每個來源保留一個 `Src`（各自的連線、`attempt` 編號、實例清單、統計與圖表歷史）。每 3 秒讀每個已連線來源的 `instance_list`、`instance_stats`，以及選取實例的 `logs_tail`、`plugin_list`，結果整理成一般資料後以 `slint::invoke_from_event_loop` 寫進主視窗（Model 只能在 UI 執行緒建立）。實例以 `<來源 id>/<名稱>` 為鍵（名稱不會含 `/`）；過期的 attempt、非目前管理來源或非目前選取的結果都丟棄。`Cmd::Sources` 把設定的來源交給 worker；隱藏或刪除來源會結束它的連線。
+- `src/settings_ui.rs`：設定頁（來源清單與其連線／AI token／核心 jar 分頁、偏好設定、關於）的回呼與密語詢問視窗。輸入過的密語依金鑰檔存在記憶體到程式結束、不存檔；等待詢問的來源排隊，同一把金鑰回答一次後其他來源一起連線；設定頁的狀態是 Slint global `SettingsState`，以 `ui.global::<SettingsState>()` 存取，在 UI 執行緒；設定檔與已信任的指紋也只在 UI 執行緒修改。
 - `src/window.rs`：無邊框主視窗的拖曳、縮放、最大化與 Windows 11 圓角（`slint::winit_030`，做法同 WHAT Plus）。
 - `src/view.rs`：JSON 轉成列表列、資訊欄、圖表路徑（120 × 100 的 SVG path，最新的點在右邊）；有單元測試。
 - `src/i18n.rs` 與 `locales/zh-tw.json`、`locales/en-us.json`（做法同 MISF）：key 為 `群組.名稱`（例如 `conn.connected`、`confirm.stop`），參數用具名的 `{name}`。`.slint` 用 `theme.slint` 的 global `T`：`T.get("key")`，有參數時 `T.format("key", ["name", 值, …])`（名稱與值交錯）；`T` 的 `lookup`／`lookup-format` 由 `settings_ui::install_text` 接到 Rust，`T.language` 改變時所有文字重新求值，所以切換語言立即生效。Rust 用 `tr("key")`、`trf("key", &[("name", &值)])`。找不到的 key 先退回 zh-TW，再顯示 key 本身。語言設定仍是 `system`／`zh-TW`／`en`，`system` 依系統語言決定。新增文字時兩個 JSON 都要加；測試檢查兩邊 key 相同、不為空、參數名稱相同，原始碼中出現的 `"群組.名稱"` 都有翻譯，且每個 key 都有用到。不再使用 Slint 的 `@tr` 與 bundled translations。

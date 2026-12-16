@@ -1,10 +1,10 @@
 # Desktop GUI (abmpt-gui)
 
-> Last modified: 2026-12-17 | Base commit: `a1d2124`
+> Last modified: 2026-12-17 | Base commit: `073d8d9`
 
 English | [繁體中文](zh-tw/GUI.md)
 
-ABMPT-GUI is a desktop program (Rust + [Slint](https://slint.dev)) for watching each instance's status live, typing console commands, uploading and removing plugins, editing config files, and managing the AI tokens. It connects to an [ABMPT-MCP](https://github.com/Sparxilium-Network/ABMPT-MCP) service over SSH with an admin key and runs on any computer that can reach the service, with no login on the host. The interface is available in Traditional Chinese and English.
+ABMPT-GUI is a desktop program (Rust + [Slint](https://slint.dev)) for watching each instance's status live, typing console commands, uploading and removing plugins, editing config files, and managing the AI tokens. It connects to one or more [ABMPT-MCP](https://github.com/Sparxilium-Network/ABMPT-MCP) services ("sources") over SSH with an admin key and runs on any computer that can reach them, with no login on the hosts. Each source has its own connection; nothing is relayed through another service. The interface is available in Traditional Chinese and English.
 
 ## Enabling it (server side)
 
@@ -28,10 +28,10 @@ The executable is `target/release/abmpt-gui.exe` (no `.exe` on Linux / macOS): a
 
 ## Main window
 
-The main window has no system frame. The top left of the title bar has two tabs, **Instances** and **Settings**, switching between the main view and the settings page; the middle can be dragged to move the window and double-clicked to maximize; the right has minimize, maximize / restore and close; all edges and corners can be dragged to resize. The right side of the title bar shows the host's CPU count, load and available memory (read inside the container, these are the host's values). The instances view does not show the connection status; see the settings page for that.
+The main window has no system frame. The top left of the title bar has two tabs, **Instances** and **Settings**, switching between the main view and the settings page; the middle can be dragged to move the window and double-clicked to maximize; the right has minimize, maximize / restore and close; all edges and corners can be dragged to resize. The right side of the title bar shows how many of the shown sources are connected.
 
-- **Instance list**: status light, online players, CPU, memory, TPS. Velocity proxies are bold with a purple `PROXY` tag; their backends are indented below them and joined by tree lines, with a separator between groups.
-- **New instance…** (below the list): enter a name, choose a core jar (download or upload one first on the settings page's "Core jars"), memory (e.g. `2G`, `1536M`), optionally a Velocity proxy to put it behind, Java (default "Auto" picks by the core's Minecraft version, e.g. 11 for 1.16.5; or choose 8 / 11 / 17 / 21 / 25 — if not installed yet, the service first downloads it from Adoptium and checks its signature, about 50 MB), whether to install the default plugins from Modrinth, and whether to start it with the service (same as `instance_create`). It is created stopped; behind a proxy, the proxy needs a restart before it lists the new backend.
+- **Instance list**: grouped by source. Each shown source is a row with a fold arrow, its connection light and, once connected, the host's CPU count, load and available memory (or why it is not connected); click it to fold or unfold. Below it are that source's instances: status light, online players, CPU, memory, TPS. Velocity proxies are bold with a purple `PROXY` tag; their backends are indented below them and joined by tree lines, with a separator between groups.
+- **New instance…** (below the list): choose the source (connected ABMPT-MCP sources; the selected instance's source by default), enter a name, choose a core jar (download or upload one first on the settings page's "Core jars"), memory (e.g. `2G`, `1536M`), optionally a Velocity proxy to put it behind, Java (default "Auto" picks by the core's Minecraft version, e.g. 11 for 1.16.5; or choose 8 / 11 / 17 / 21 / 25 — if not installed yet, the service first downloads it from Adoptium and checks its signature, about 50 MB), whether to install the default plugins from Modrinth, and whether to start it with the service (same as `instance_create`). It is created stopped; behind a proxy, the proxy needs a restart before it lists the new backend.
 - **Reset world…** (right of the title; only for a stopped Paper / Folia server): delete the whole world (every dimension, `level.dat`, player data), or only some of the Nether, the End and the Overworld; a new seed can be given at the same time (empty for random). **No backup, cannot be undone**; the instance name must be typed in the confirmation dialog (same as `world_reset`). A new world is generated on the next start.
 - **Delete…** (right of the title): permanently delete the instance with its world, plugins, configs, logs and backups. A running instance is shut down first; a proxy that still has backends is refused. The instance name must be typed to confirm as well (same as `instance_delete`).
 - **Console**: the live log (warnings yellow, errors red). With "Follow log" ticked it scrolls to the newest line; scrolling up to read older lines pauses following, and scrolling back to the bottom resumes it. Console commands can be typed below (Enter sends); the command (blue) and its output appear in the log, after the line that was newest when it was sent, and "Clear command output" removes them again. To copy, drag over the text as in a text field (any part of a line, across lines; double-click selects a word, Ctrl+A everything) and press Ctrl+C, the Copy button or Copy in the right-click menu. While text is selected the log stops updating ("Selection held: log paused") so the selection stays on the same text; click elsewhere in the log to clear it and catch up. Paper writes two lines `Thread RCON Client … started / shutting down` for every RCON connection, including the ones the service makes to read player counts and TPS; they are hidden by default (untick "Hide RCON connection messages" to show them). Commands run through `console_command` with the same limits as for AIs (no `stop` / `restart`). By default they go over RCON (on Velocity this needs Velocircon), and a reply a plugin sends later, such as the LuckPerms editor link, is lost. Tick "Via console input" to write commands to the server's console input instead: the command is shown with `»`, its output (later replies included) arrives in the log itself, and it works on a proxy without Velocircon. That output is in the server log, so AIs can read it with `logs_tail` too. The choice is saved.
@@ -56,37 +56,48 @@ CPU, memory, TPS and host information come from the service's `instance_stats` t
 
 Switch to it with the "Settings" tab at the top left of the title bar, and back with "Instances". The settings page is inside the main window, not a separate window; the instances view keeps its state (selected instance, unsaved edits) while you switch.
 
-### Connection
+### Sources
+
+The left column lists every source: its connection light, name and address. The tick box chooses whether the source is **shown**: shown sources appear on the main view and connect at startup; an unticked source is disconnected and left out. "Add source" adds an empty one. Click a source to manage it on the right, in up to three tabs: **Connection**, and for ABMPT-MCP sources **AI tokens** and **Core jars**.
+
+Any number of sources can be set up, for example three ABMPT-MCP services and five ABMPT-TestDummy services. **ABMPT-TestDummy is not supported yet**: its admin channel is still being built, so such a source can be saved but not connected, and the list shows it as "not supported yet".
+
+#### Connection
 
 | Field | Description |
 |---|---|
+| Name | Shown in the list and on the main view. |
+| Type | ABMPT-MCP or ABMPT-TestDummy. |
 | Address | The service host's IP or host name, e.g. `192.168.1.10`. |
 | SSH port | The port set in setup.sh, default 3302. |
 | Private key | The drop-down lists the OpenSSH private keys in `~/.ssh` (Windows: `%USERPROFILE%\.ssh`) with type, comment and fingerprint; "Browse…" picks another file, or type a path. Unsupported keys are marked. |
-| Passphrase | Only for encrypted private keys. **Never saved**; enter it again after every start. |
 | Host key | The trusted server fingerprint for this address and port. "Forget" deletes it, so the next connection asks again. |
+
+"Save" stores the fields; "Connect" saves and connects. "Remove source" needs a second press; nothing on the server changes.
+
+When the private key has a passphrase, a prompt asks for it while connecting. The passphrase is **kept in memory only until the GUI closes and never saved**; other sources using the same key file do not ask again. A wrong passphrase asks again.
 
 After pressing "Connect":
 
 - **First connection to this address and port**: the server's fingerprint is shown. Compare it with the `server fingerprint` setup.sh printed, and **only press "Trust and connect" if they are identical**. The fingerprint is saved in the config file and compared automatically from then on.
 - **Fingerprint changed**: a red warning shows the old and new fingerprints, and no connection is made. This only happens if `data/ssh/` was deleted on the server (a reinstall, for example); otherwise someone may be intercepting the connection. Only press "Trust new key" once you know why.
-- **Other errors**: key refused (not added in setup.sh), passphrase needed, wrong passphrase, not an OpenSSH private key, unsupported key type, connection refused (GUI not enabled, or the port not open on this address), host not found, no answer — each is explained on this page. Lost connections show their reason here too.
+- **Other errors**: key refused (not added in setup.sh), wrong passphrase, not an OpenSSH private key, unsupported key type, connection refused (GUI not enabled, or the port not open on this address), host not found, no answer — each is explained on this page. Lost connections show their reason here and on the source's row in the list.
 
 Once connected it shows "Connected to host:port as ssh:<key comment>"; that identity is the name used in the audit log.
 
-At startup it connects automatically when the address, a private key (without passphrase) and a trusted fingerprint are all there; otherwise it opens the settings page's connection section. A failed connection or a fingerprint to confirm also brings you there.
+At startup every shown ABMPT-MCP source with a trusted fingerprint connects on its own (asking for passphrases as needed). With no source ready, the settings page opens. A failed connection or a fingerprint to confirm opens that source's page.
 
-### AI tokens
+#### AI tokens
 
-Once connected you can list, create and revoke the tokens for AIs (same as the `abmpt token` command on the host).
+For the source chosen on the left, once connected, you can list, create and revoke the tokens for AIs (same as the `abmpt token` command on the host).
 
 - To create one, enter a name (1–32 of `a-z`, `0-9`, `_`, `-`); the token and an MCP entry ready to paste into `.mcp.json` are shown, each with a "Copy" button. **The token is shown only this once**: after "Done" or a disconnect it cannot be seen again; the server only stores a hash.
 - Revoking needs a second press to confirm, and the AI using that token stops working immediately.
 - These tools are only offered on the GUI's SSH connection, not to AIs connecting over HTTPS, so an AI cannot create tokens itself.
 
-### Core jars
+#### Core jars
 
-Lists the core jars stored in the service (name, original file name, size). An instance needs a core jar.
+Lists the core jars stored in the chosen source's service (name, original file name, size). An instance needs a core jar.
 
 - **Download from PaperMC**: choose Paper / Folia / Velocity and a version (newest first; below it a hint shows the Java the version needs and whether PaperMC still supports it), then press "Download" and the service downloads it directly and checks the SHA-256 (same as `core_jar_download`). An empty name gives one like `paper-1-16-5-794`. By default only releases are listed and only STABLE builds taken; tick "Include unstable builds" to list previews and accept ALPHA builds (PaperMC advises against them).
 - **Upload jar…**: choose a local Paper / Folia / Velocity jar; it is uploaded over SSH and imported under the name entered (same as `core_jar_import`). An empty name is made from the file name (e.g. `Folia-26.3-26.jar` → `folia-26-3-26`).
@@ -106,7 +117,7 @@ Version, config file location and licenses.
 
 ## Config file
 
-All settings are stored in `~/.config/abmpt-gui/config.json` (Windows: `%USERPROFILE%\.config\abmpt-gui\config.json`); the `ABMPT_GUI_CONFIG` environment variable can point to another file. It contains the address, port, private key path, trusted fingerprints, appearance, font, language, the main window's size, and the "Follow log", "Hide RCON connection messages" and "Via console input" choices. **It holds no secrets**: only the private key's path, never the passphrase.
+All settings are stored in `~/.config/abmpt-gui/config.json` (Windows: `%USERPROFILE%\.config\abmpt-gui\config.json`); the `ABMPT_GUI_CONFIG` environment variable can point to another file. It contains the sources (name, type, address, port, private key path, shown or not), trusted fingerprints, appearance, font, language, the main window's size, and the "Follow log", "Hide RCON connection messages" and "Via console input" choices. **It holds no secrets**: only the private key's path, never the passphrase. A config file from an older version (one address) becomes a single source named "ABMPT".
 
 - Every change is written immediately, to a temporary file first and then renamed, so a crash never leaves a half-written file.
 - A corrupt config file is kept as `config.json.corrupt` and the GUI starts with defaults, explaining this in the status bar.
@@ -124,5 +135,5 @@ All settings are stored in `~/.config/abmpt-gui/config.json` (Windows: `%USERPRO
 ## Permissions and audit
 
 - An admin key gives full control of the service, plus creating and revoking tokens. Protect the private key with a passphrase or keep it safe; if a key leaks, untick it in step 5 of setup.sh.
-- Every 3 seconds the GUI reads `instance_list`, `instance_stats`, and the selected instance's `logs_tail` and `plugin_list`. Player counts and TPS come from RCON, and the service keeps those results for 10 seconds, so several open GUIs do not add more RCON connection lines to the server log. This read-only polling is not written to the audit log; start / stop, console commands, uploads and plugin actions, listing / reading / writing config files, downloads, creating / deleting instances, world resets, `server.properties`, core jars and token actions are logged as usual, under the identity `ssh:<key comment>`.
+- Every 3 seconds the GUI reads `instance_list` and `instance_stats` from each connected source, and the selected instance's `logs_tail` and `plugin_list`. Player counts and TPS come from RCON, and the service keeps those results for 10 seconds, so several open GUIs do not add more RCON connection lines to the server log. This read-only polling is not written to the audit log; start / stop, console commands, uploads and plugin actions, listing / reading / writing config files, downloads, creating / deleting instances, world resets, `server.properties`, core jars and token actions are logged as usual, under the identity `ssh:<key comment>`.
 - Uploads go through a separate `abmpt-upload` channel on the same SSH connection, with the same checks as HTTP `PUT /upload` (`.jar` file name, zip format, size limit), and need no token. Downloads go through the `abmpt-download` channel and fetch the same prepared file `file_download` created (valid for 24 hours).

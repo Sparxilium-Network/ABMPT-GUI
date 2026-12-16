@@ -17,6 +17,16 @@ pub fn status_color(status: &str) -> Color {
     }
 }
 
+/// A source's connection: -1 not supported yet, 0 idle, 1 connecting, 2 connected, 3 failed.
+pub fn conn_color(state: i32) -> Color {
+    match state {
+        1 => Color::from_rgb_u8(0xe0, 0xa0, 0x20),
+        2 => Color::from_rgb_u8(0x3c, 0xb3, 0x71),
+        3 => Color::from_rgb_u8(0xe0, 0x50, 0x50),
+        _ => Color::from_rgb_u8(0xb0, 0xb0, 0xb0),
+    }
+}
+
 /// Current TPS: Paper's 1-minute average, or Folia's median region.
 pub fn tps_now(s: &Value) -> Option<f64> {
     s["tps"][0].as_f64().or_else(|| s["region_tps"][1].as_f64())
@@ -93,6 +103,7 @@ pub fn rows(list: &[Value], stats: &Value) -> Vec<InstRow> {
                 mem: s.and_then(|s| s["rss_mb"].as_f64()).map(fmt_mb).unwrap_or("-".into()).into(),
                 tps: s.and_then(tps_now).map(|t| format!("{t:.1}")).unwrap_or("-".into()).into(),
                 name: n.into(),
+                ..Default::default()
             }
         })
         .collect()

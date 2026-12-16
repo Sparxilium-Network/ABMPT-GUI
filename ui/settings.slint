@@ -1,9 +1,19 @@
-// Settings: a page of the main window, picked in the title bar. Pages: Connection (0),
-// Tokens (1), Core jars (4), Preferences (2), About (3).
+// Settings: a page of the main window, picked in the title bar. Pages: Sources, with a tab per
+// source for Connection (0), Tokens (1) and Core jars (4); Preferences (2), About (3).
 // Its state is the SettingsState global, so Rust sets it on the main window.
-import { Button, LineEdit, TextEdit, ComboBox, CheckBox, ScrollView, Palette } from "std-widgets.slint";
+import { Button, LineEdit, TextEdit, ComboBox, CheckBox, ScrollView, ListView, Palette } from "std-widgets.slint";
 import { Theme, AppearanceSync, T } from "theme.slint";
 import { SideScrollBar } from "scroll_bar.slint";
+
+export struct SourceRow {
+    id: string,
+    name: string,
+    address: string,
+    visible: bool,
+    // -1 not supported yet, 0 idle, 1 connecting, 2 connected, 3 failed
+    state: int,
+    color: color,
+}
 
 export struct TokenRow {
     name: string,
@@ -71,6 +81,27 @@ export global SettingsState {
     in-out property <int> page;
 
     // ------------------------------------------------------------ connection
+    // the sources; the one shown on the page (its form below, its tokens and core jars)
+    in property <[SourceRow]> sources;
+    in property <string> cur-source;
+    in-out property <string> src-name;
+    // 0 ABMPT-MCP, 1 ABMPT-TestDummy
+    in-out property <int> src-kind;
+    in property <[string]> kinds;
+    in-out property <bool> remove-pending;
+    callback pick-source(string);
+    callback add-source();
+    callback remove-source(string);
+    callback set-visible(string, bool);
+    callback save-source();
+    // the passphrase prompt: shown while pass-source is set
+    in-out property <string> pass-source;
+    in property <string> pass-source-name;
+    in property <string> pass-key;
+    in property <bool> pass-wrong;
+    callback passphrase-entered();
+    callback passphrase-cancelled();
+
     in-out property <string> host;
     in-out property <string> port;
     in-out property <string> key-path;
@@ -144,6 +175,7 @@ export global SettingsState {
     in property <string> version;
     in property <string> config-path;
 
+    out property <bool> abmpt: self.src-kind == 0;
     out property <bool> connected: self.conn-state == 2;
     out property <bool> connecting: self.conn-state == 1;
 
@@ -166,30 +198,100 @@ export component SettingsPage inherits Rectangle {
                 padding: 8px;
                 spacing: 2px;
                 alignment: start;
-                NavItem { text: T.get("settings.nav_connection"); selected: SettingsState.page == 0; clicked => { SettingsState.page = 0; } }
                 NavItem {
-                    text: T.get("settings.nav_tokens");
-                    selected: SettingsState.page == 1;
-                    clicked => {
-                        SettingsState.page = 1;
-                        if (root.connected) { SettingsState.refresh-tokens(); }
-                    }
-                }
-                NavItem {
-                    text: T.get("settings.nav_core_jars");
-                    selected: SettingsState.page == 4;
-                    clicked => {
-                        SettingsState.page = 4;
-                        if (root.connected) { SettingsState.refresh-core-jars(); }
-                    }
+                    text: T.get("settings.nav_sources");
+                    selected: SettingsState.page == 0 || SettingsState.page == 1 || SettingsState.page == 4;
+                    clicked => { SettingsState.page = 0; }
                 }
                 NavItem { text: T.get("settings.nav_preferences"); selected: SettingsState.page == 2; clicked => { SettingsState.page = 2; } }
                 NavItem { text: T.get("settings.nav_about"); selected: SettingsState.page == 3; clicked => { SettingsState.page = 3; } }
             }
         }
 
+        // ------------------------------------------------------------ sources
+        if SettingsState.page == 0 || SettingsState.page == 1 || SettingsState.page == 4: HorizontalLayout {
+          horizontal-stretch: 1;
+          // the source list
+          Rectangle {
+            width: 230px;
+            border-width: 1px;
+            border-color: Palette.border;
+            VerticalLayout {
+              padding: 6px;
+              spacing: 2px;
+              Text { text: T.get("source.list"); font-weight: 700; height: 26px; vertical-alignment: center; }
+              Hint { text: T.get("source.visible_hint"); }
+              ListView {
+                vertical-stretch: 1;
+                for src in SettingsState.sources: Rectangle {
+                  height: 44px;
+                  border-radius: 4px;
+                  background: src.id == SettingsState.cur-source ? Palette.selection-background.transparentize(55%) : sta.has-hover ? Palette.foreground.transparentize(92%) : transparent;
+                  sta := TouchArea { clicked => { SettingsState.pick-source(src.id); } }
+                  HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 4px;
+                    spacing: 6px;
+                    CheckBox {
+                      checked: src.visible;
+                      toggled => { SettingsState.set-visible(src.id, self.checked); }
+                    }
+                    Dot { background: src.color; y: (parent.height - self.height) / 2; }
+                    VerticalLayout {
+                      alignment: center;
+                      Text { text: src.name; overflow: elide; font-weight: 700; color: src.visible ? Palette.foreground : Theme.muted; }
+                      Text { text: src.address != "" ? src.address : T.get("source.no_address"); font-size: 11px; color: Theme.muted; overflow: elide; }
+                    }
+                  }
+                }
+              }
+              Button { text: T.get("source.add"); clicked => { SettingsState.add-source(); } }
+            }
+          }
+          if SettingsState.cur-source == "": Text {
+            horizontal-stretch: 1;
+            text: T.get("source.none");
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+          }
+          if SettingsState.cur-source != "": VerticalLayout {
+          horizontal-stretch: 1;
+          // tabs of the source
+          HorizontalLayout {
+            padding: 6px;
+            spacing: 4px;
+            alignment: start;
+            height: 44px;
+            NavItem {
+              width: 110px;
+              text: T.get("settings.nav_connection");
+              selected: SettingsState.page == 0;
+              clicked => { SettingsState.page = 0; }
+            }
+            if SettingsState.abmpt: NavItem {
+              width: 110px;
+              text: T.get("settings.nav_tokens");
+              selected: SettingsState.page == 1;
+              clicked => {
+                SettingsState.page = 1;
+                if (root.connected) { SettingsState.refresh-tokens(); }
+              }
+            }
+            if SettingsState.abmpt: NavItem {
+              width: 110px;
+              text: T.get("settings.nav_core_jars");
+              selected: SettingsState.page == 4;
+              clicked => {
+                SettingsState.page = 4;
+                if (root.connected) { SettingsState.refresh-core-jars(); }
+              }
+            }
+          }
+          Rectangle { height: 1px; background: Palette.border; }
+
         // ------------------------------------------------------------ connection
-        if SettingsState.page == 0: HorizontalLayout {
+        if SettingsState.page == 0 || !SettingsState.abmpt: HorizontalLayout {
             horizontal-stretch: 1;
             vertical-stretch: 1;
             sv1 := ScrollView {
@@ -199,8 +301,29 @@ export component SettingsPage inherits Rectangle {
                     padding: 16px;
                     spacing: 10px;
                     alignment: start;
-                    Heading { text: T.get("settings.nav_connection"); }
+                    Heading { text: SettingsState.src-name != "" ? SettingsState.src-name : T.get("settings.nav_connection"); }
                     Hint { text: T.get("conn.description"); }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Label { text: T.get("common.name"); }
+                        LineEdit {
+                            text <=> SettingsState.src-name;
+                            placeholder-text: T.get("source.name_hint");
+                            accepted => { SettingsState.save-source(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Label { text: T.get("source.kind"); }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            model: SettingsState.kinds;
+                            current-index <=> SettingsState.src-kind;
+                            enabled: !root.connected && !root.connecting;
+                            selected => { SettingsState.save-source(); }
+                        }
+                    }
+                    if !SettingsState.abmpt: Hint { text: T.get("source.testdummy_pending"); color: Theme.warn; }
                     HorizontalLayout {
                         spacing: 8px;
                         Label { text: T.get("conn.address"); }
@@ -236,7 +359,6 @@ export component SettingsPage inherits Rectangle {
                             enabled: !root.connected && !root.connecting && SettingsState.key-labels.length > 0;
                             selected => {
                                 SettingsState.key-path = SettingsState.key-paths[self.current-index];
-                                SettingsState.passphrase = "";
                                 SettingsState.key-path-edited();
                             }
                         }
@@ -259,10 +381,7 @@ export component SettingsPage inherits Rectangle {
                             placeholder-text: T.get("conn.key_path_hint");
                             font-family: "Consolas";
                             enabled: !root.connected && !root.connecting;
-                            edited => {
-                                SettingsState.passphrase = "";
-                                SettingsState.key-path-edited();
-                            }
+                            edited => { SettingsState.key-path-edited(); }
                         }
                     }
                     HorizontalLayout {
@@ -273,16 +392,10 @@ export component SettingsPage inherits Rectangle {
                             color: SettingsState.key-info-error ? Theme.error : Theme.muted;
                         }
                     }
-                    HorizontalLayout {
+                    if SettingsState.key-encrypted: HorizontalLayout {
                         spacing: 8px;
-                        Label { text: T.get("conn.passphrase"); }
-                        LineEdit {
-                            text <=> SettingsState.passphrase;
-                            input-type: password;
-                            enabled: SettingsState.key-encrypted && !root.connected && !root.connecting;
-                            placeholder-text: SettingsState.key-encrypted ? T.get("conn.passphrase_needed") : T.get("conn.passphrase_not_needed");
-                            accepted => { SettingsState.connect(); }
-                        }
+                        Label { text: ""; }
+                        Hint { text: T.get("conn.passphrase_asked"); }
                     }
                     HorizontalLayout {
                         spacing: 8px;
@@ -313,15 +426,47 @@ export component SettingsPage inherits Rectangle {
                             vertical-alignment: center;
                             color: SettingsState.conn-state == 3 ? Theme.error : Palette.foreground;
                         }
+                        Button {
+                            text: T.get("common.save");
+                            enabled: !root.connected && !root.connecting;
+                            clicked => { SettingsState.save-source(); }
+                        }
                         if !root.connected: Button {
                             text: T.get("conn.connect");
                             primary: true;
-                            enabled: !root.connecting;
+                            enabled: !root.connecting && SettingsState.abmpt;
                             clicked => { SettingsState.connect(); }
                         }
                         if root.connected: Button {
                             text: T.get("conn.disconnect");
                             clicked => { SettingsState.disconnect(); }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Palette.border; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        if SettingsState.remove-pending: Text {
+                            text: T.format("source.remove_confirm", ["name", SettingsState.src-name]);
+                            color: Theme.error;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                        if SettingsState.remove-pending: Button {
+                            text: T.get("common.cancel");
+                            clicked => { SettingsState.remove-pending = false; }
+                        }
+                        Button {
+                            text: T.get("source.remove");
+                            clicked => {
+                                if (SettingsState.remove-pending) {
+                                    SettingsState.remove-pending = false;
+                                    SettingsState.remove-source(SettingsState.cur-source);
+                                } else {
+                                    SettingsState.remove-pending = true;
+                                }
+                            }
                         }
                     }
                 }
@@ -335,7 +480,7 @@ export component SettingsPage inherits Rectangle {
 
         // ------------------------------------------------------------ tokens
         // A scroll view: the new-token box and the list together can be taller than the window.
-        if SettingsState.page == 1: HorizontalLayout {
+        if SettingsState.page == 1 && SettingsState.abmpt: HorizontalLayout {
             horizontal-stretch: 1;
             vertical-stretch: 1;
             sv2 := ScrollView {
@@ -484,7 +629,7 @@ export component SettingsPage inherits Rectangle {
         }
 
         // ------------------------------------------------------------ core jars
-        if SettingsState.page == 4: HorizontalLayout {
+        if SettingsState.page == 4 && SettingsState.abmpt: HorizontalLayout {
             horizontal-stretch: 1;
             vertical-stretch: 1;
             sv3 := ScrollView {
@@ -626,6 +771,8 @@ export component SettingsPage inherits Rectangle {
                 visible-height: sv3.visible-height;
                 value <=> sv3.content-y;
             }
+        }
+          }
         }
 
         // ------------------------------------------------------------ preferences

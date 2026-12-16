@@ -1,10 +1,12 @@
 //! `--features capture`: with ABMPT_GUI_CAPTURE=<dir>, save PNGs of the window's views, then quit.
-//! For review only. ABMPT_GUI_CAPTURE_SELECT=<instance> also selects that instance, sends
+//! For review only. ABMPT_GUI_CAPTURE_FOLD=<source id> folds a source in the list;
+//! ABMPT_GUI_CAPTURE_SOURCES=<id>,<id> shows those sources in the settings.
+//! ABMPT_GUI_CAPTURE_SELECT=<instance> also selects that instance, sends
 //! `list` to its console and saves each detail tab and the restart confirmation.
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 use crate::{AppWindow, SettingsState, WindowCtl};
 
@@ -52,7 +54,9 @@ fn admin_steps(name: String, core: String) -> Vec<Step> {
     v.push(Step::Wait);
     v.push(Step::SaveMain("admin-create-dialog.png"));
     v.push(run(move |ui, _| {
+        let source = ui.get_create_source_ids().row_data(ui.get_create_source().max(0) as usize).unwrap_or_default();
         ui.invoke_create_instance(
+            source,
             ui.get_create_name(),
             core.clone().into(),
             ui.get_create_memory(),
@@ -141,8 +145,11 @@ fn steps(select: Option<String>) -> Vec<Step> {
     }
     if let Some(name) = select {
         v.push(run(move |ui, _| {
-            ui.set_selected(name.clone().into());
-            ui.invoke_select(name.clone().into());
+            // The first instance with that name, in whichever source lists it.
+            let Some(row) = ui.get_instances().iter().find(|r| !r.header && !r.empty && r.name == name.as_str()) else { return };
+            ui.set_selected(row.key.clone());
+            ui.set_selected_name(row.name.clone());
+            ui.invoke_select(row.key);
         }));
         v.push(run(|ui, _| ui.invoke_send_command("list".into())));
         // let the charts collect a few points (one every 3 s)
@@ -177,8 +184,24 @@ fn steps(select: Option<String>) -> Vec<Step> {
     } else {
         v.push(Step::SaveMain("main.png"));
     }
+    // ABMPT_GUI_CAPTURE_FOLD=<source id>: fold that source in the list, then unfold it.
+    if let Ok(id) = std::env::var("ABMPT_GUI_CAPTURE_FOLD") {
+        let id2 = id.clone();
+        v.push(run(move |ui, _| ui.invoke_toggle_source(id.clone().into())));
+        v.push(Step::Wait);
+        v.push(Step::SaveMain("main-folded.png"));
+        v.push(run(move |ui, _| ui.invoke_toggle_source(id2.clone().into())));
+    }
     v.push(run(|ui, _| crate::settings_ui::show(ui, Some(0))));
     v.push(Step::SaveSettings("settings-connection.png"));
+    // ABMPT_GUI_CAPTURE_SOURCES=<id>,<id>: show each source's connection tab.
+    if let Ok(ids) = std::env::var("ABMPT_GUI_CAPTURE_SOURCES") {
+        for id in ids.split(',').map(str::to_string).filter(|i| !i.is_empty()) {
+            let file: &'static str = Box::leak(format!("settings-source-{id}.png").into_boxed_str());
+            v.push(run(move |_, sw| sw.invoke_pick_source(id.clone().into())));
+            v.push(Step::SaveSettings(file));
+        }
+    }
     v.push(run(|_, sw| sw.set_page(1)));
     v.push(Step::SaveSettings("settings-tokens.png"));
     // ABMPT_GUI_CAPTURE_TOKEN=<name>: create a token through the window, then revoke it.

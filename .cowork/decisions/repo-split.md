@@ -20,3 +20,12 @@
 - 版本判斷：initialize 的 serverInfo（name: ABMPT-TestDummy）與 tools/list。
 - 管理工具初稿：account-list、account-add（裝置代碼流程）、account-status、account-remove、bot-list、bot-remove、bot-log。裝置代碼只經管理通道，AI 用的 HTTP MCP 沒有帳號工具。
 - 本 repo 先做多個 ABMPT 來源，TestDummy 類型只保留介面位置，等對方定案的 schema。
+
+## 多來源（feat/multi-source）
+- 設定檔 `sources[]`：id、name、kind（abmpt｜testdummy）、host、port、key_path、visible。舊版單一位址讀入後轉成名為「ABMPT」的來源，舊欄位不再寫出。
+- 主畫面：依來源分組的樹狀清單（來源列可收合，顯示連線燈號與主機資訊或失敗原因）；標題列顯示「來源 x/y 已連線」。
+- 設定頁：「來源」頁左欄列出來源與顯示勾選，右邊分頁「連線／AI token／核心 jar」（後兩者只在 ABMPT-MCP 來源）。新增實例視窗可選來源。
+- 密語：連線時跳出視窗詢問，依金鑰檔記在記憶體到關閉程式，不存檔。
+- TestDummy 類型目前只能存設定、不能連線。
+- 驗證：單元測試 26 項通過、clippy（含 capture）無警告。本機跑兩個 ABMPT 服務（127.0.0.1:3399、:3398，暫時金鑰），capture 截圖確認：兩個來源同時連線、無法連線的來源顯示原因、TestDummy 顯示「尚未支援」、隱藏的來源不列出、收合、加密金鑰跳出密語視窗。
+- 未驗證：手動輸入密語後連線、勾選／取消顯示、有實例（含代理樹）時的列表、跨來源建立實例。

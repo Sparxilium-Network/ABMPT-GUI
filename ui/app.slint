@@ -5,11 +5,20 @@ import { Theme, AppearanceSync, WindowCtl, T } from "theme.slint";
 import { TitleBar } from "title_bar.slint";
 import { SideScrollBar } from "scroll_bar.slint";
 export { Theme, WindowCtl, T }
-export { SettingsState, TokenRow, CoreJarRow } from "settings.slint";
-import { SettingsPage } from "settings.slint";
+export { SettingsState, TokenRow, CoreJarRow, SourceRow } from "settings.slint";
+import { SettingsPage, SettingsState } from "settings.slint";
 
 export struct InstRow {
+    // "<source id>/<name>"; a source header row has the source id
+    key: string,
     name: string,
+    // the source's name (shown with the selected instance)
+    source: string,
+    // a source's row: name, connection state (status), folded or not
+    header: bool,
+    folded: bool,
+    // "no instances" under a connected source
+    empty: bool,
     // 1 = backend shown under its proxy
     depth: int,
     proxy: bool,
@@ -263,7 +272,10 @@ export component AppWindow inherits Window {
 
     // list and selection
     in property <[InstRow]> instances;
+    // the selected instance's key ("<source id>/<name>"), its name and its source's name
     in-out property <string> selected;
+    in-out property <string> selected-name;
+    in property <string> selected-source-name;
 
     // detail of the selected instance
     in property <string> d-status;
@@ -308,6 +320,10 @@ export component AppWindow inherits Window {
     // dialogs: "" | "create" | "world-reset" | "delete"
     in-out property <string> dialog;
     in-out property <string> typed-name;
+    // connected ABMPT sources a new instance can go to
+    in property <[string]> create-source-ids;
+    in property <[string]> create-source-names;
+    in-out property <int> create-source: 0;
     in property <[string]> core-names;
     in property <[string]> proxies;
     in property <bool> create-busy;
@@ -332,6 +348,7 @@ export component AppWindow inherits Window {
     in-out property <string> confirm-target;
     // after "discard": the instance or the file to show instead
     in-out property <string> pending-select;
+    in-out property <string> pending-select-name;
     in-out property <string> pending-open;
     // Console / Status / Plugins / Config files tab of the detail view
     in-out property <int> detail-tab;
@@ -349,6 +366,8 @@ export component AppWindow inherits Window {
     // follow-log changed (saved with the settings)
     callback prefs-changed();
     callback select(string);
+    // fold or unfold a source in the list
+    callback toggle-source(string);
     callback action(string);
     callback send-command(string);
     callback clear-transcript();
@@ -365,17 +384,20 @@ export component AppWindow inherits Window {
     callback prop-edited(string, int, string);
     callback save-props();
     callback open-create();
-    // name, core jar, memory, proxy ("" = none), autostart, default plugins
+    // the create dialog's source changed: list its core jars and proxies
+    callback create-source-changed(string);
+    // source id, name, core jar, memory, proxy ("" = none), autostart, default plugins
     // ..., java ("" = auto)
-    callback create-instance(string, string, string, string, bool, bool, string);
+    callback create-instance(string, string, string, string, string, bool, bool, string);
     // dimensions ("" = whole world, else "overworld,nether,end" subset), new seed?, seed
     callback reset-world(string, bool, string);
     callback delete-instance();
 
-    function do-select(name: string) {
-        root.selected = name;
+    function do-select(key: string, name: string) {
+        root.selected = key;
+        root.selected-name = name;
         root.files-dir = "";
-        root.select(name);
+        root.select(key);
         if (root.detail-tab == 3) {
             root.load-files();
         }
@@ -383,8 +405,9 @@ export component AppWindow inherits Window {
             root.load-props();
         }
     }
-    function ask-discard(select: string, open: string) {
+    function ask-discard(select: string, select-name: string, open: string) {
         root.pending-select = select;
+        root.pending-select-name = select-name;
         root.pending-open = open;
         root.confirm-target = root.edit-dirty ? root.edit-path : "server.properties";
         root.confirm-action = "discard";
@@ -424,31 +447,64 @@ export component AppWindow inherits Window {
                         sv1 := ListView {
                             vertical-scrollbar-policy: always-off;
                             for inst in root.instances: Rectangle {
-                                height: 44px;
-                                background: inst.name == root.selected ? Palette.selection-background.transparentize(60%) : (ta.has-hover ? Palette.alternate-background : transparent);
+                                height: inst.header ? 34px : inst.empty ? 28px : 44px;
+                                background: inst.header ? Palette.alternate-background
+                                    : inst.key != "" && inst.key == root.selected ? Palette.selection-background.transparentize(60%)
+                                    : (ta.has-hover && !inst.empty ? Palette.alternate-background : transparent);
                                 ta := TouchArea {
                                     clicked => {
-                                        if (inst.name == root.selected) {
+                                        if (inst.header) {
+                                            root.toggle-source(inst.key);
+                                            return;
+                                        }
+                                        if (inst.empty || inst.key == root.selected) {
                                             return;
                                         }
                                         if (root.edit-dirty || root.props-dirty) {
-                                            root.ask-discard(inst.name, "");
+                                            root.ask-discard(inst.key, inst.name, "");
                                         } else {
-                                            root.do-select(inst.name);
+                                            root.do-select(inst.key, inst.name);
                                         }
                                     }
                                 }
+                                // A source: fold arrow, connection dot, name and state.
+                                if inst.header: HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+                                    Rectangle {
+                                        width: 12px;
+                                        Path {
+                                            width: 10px;
+                                            height: 10px;
+                                            viewbox-width: 10;
+                                            viewbox-height: 10;
+                                            fill: Theme.muted;
+                                            commands: inst.folded ? "M 2 1 L 8 5 L 2 9 Z" : "M 1 2 L 9 2 L 5 8 Z";
+                                        }
+                                    }
+                                    Dot { background: inst.status-color; y: (parent.height - self.height) / 2; }
+                                    Text { text: inst.name; font-weight: 700; vertical-alignment: center; overflow: elide; max-width: 170px; }
+                                    Text { text: inst.status; font-size: 11px; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                }
+                                if inst.empty: Text {
+                                    x: 30px;
+                                    text: inst.status;
+                                    font-size: 11px;
+                                    color: Theme.muted;
+                                    vertical-alignment: center;
+                                }
                                 // Separator between groups; tree lines from a proxy's dot to its backends' dots.
-                                if inst.group-start: Rectangle { x: 4px; y: 0; width: parent.width - 8px; height: 1px; background: Palette.border; }
-                                if inst.has-children: Rectangle { x: 13px; y: parent.height / 2 + 5px; width: 1px; height: parent.height / 2 - 5px; background: Palette.border; }
-                                if inst.depth > 0: Rectangle { x: 13px; y: 0; width: 1px; height: inst.last-child ? parent.height / 2 : parent.height; background: Palette.border; }
-                                if inst.depth > 0: Rectangle { x: 13px; y: parent.height / 2; width: 17px; height: 1px; background: Palette.border; }
-                                HorizontalLayout {
-                                    padding-left: 8px;
+                                if !inst.header && !inst.empty && inst.group-start: Rectangle { x: 4px; y: 0; width: parent.width - 8px; height: 1px; background: Palette.border; }
+                                if !inst.header && !inst.empty && inst.has-children: Rectangle { x: 25px; y: parent.height / 2 + 5px; width: 1px; height: parent.height / 2 - 5px; background: Palette.border; }
+                                if !inst.header && !inst.empty && inst.depth > 0: Rectangle { x: 25px; y: 0; width: 1px; height: inst.last-child ? parent.height / 2 : parent.height; background: Palette.border; }
+                                if !inst.header && !inst.empty && inst.depth > 0: Rectangle { x: 25px; y: parent.height / 2; width: 17px; height: 1px; background: Palette.border; }
+                                if !inst.header && !inst.empty: HorizontalLayout {
+                                    padding-left: 20px;
                                     padding-right: 8px;
                                     spacing: 0px;
                                     HorizontalLayout {
-                                        width: 160px;
+                                        width: 148px;
                                         spacing: 6px;
                                         padding-left: inst.depth * 22px;
                                         Dot { background: inst.status-color; y: (parent.height - self.height) / 2; }
@@ -481,7 +537,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     if root.instances.length == 0: Text {
-                        text: root.connected ? T.get("list.empty") : T.get("list.not_connected");
+                        text: T.get("list.no_sources");
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         vertical-stretch: 1;
@@ -492,7 +548,7 @@ export component AppWindow inherits Window {
                         alignment: end;
                         Button {
                             text: T.get("list.new_instance");
-                            enabled: root.connected;
+                            enabled: root.create-source-ids.length > 0;
                             clicked => {
                                 root.create-name = "";
                                 root.open-dialog("create");
@@ -516,7 +572,8 @@ export component AppWindow inherits Window {
                 spacing: 6px;
                 HorizontalLayout {
                     spacing: 8px;
-                    Text { text: root.selected; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: root.selected-name; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: root.selected-source-name; color: Theme.muted; vertical-alignment: center; }
                     Text { text: root.d-status-text; color: root.d-status-color; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
                     Button { text: T.get("detail.start"); enabled: !root.action-running && (root.d-status == "stopped" || root.d-status == "created"); clicked => { root.action("start"); } }
@@ -748,7 +805,7 @@ export component AppWindow inherits Window {
                                                             return;
                                                         }
                                                         if (root.edit-dirty) {
-                                                            root.ask-discard("", f.path);
+                                                            root.ask-discard("", "", f.path);
                                                         } else {
                                                             root.open-file(f.path);
                                                         }
@@ -794,7 +851,7 @@ export component AppWindow inherits Window {
                                         enabled: root.edit-path != "" && !root.files-busy;
                                         clicked => {
                                             if (root.edit-dirty) {
-                                                root.ask-discard("", root.edit-path);
+                                                root.ask-discard("", "", root.edit-path);
                                             } else {
                                                 root.open-file(root.edit-path);
                                             }
@@ -844,7 +901,7 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     vertical-alignment: center;
                                 }
-                                Button { text: T.get("common.reload"); enabled: !root.props-busy; clicked => { if (root.props-dirty) { root.ask-discard("", ""); } else { root.load-props(); } } }
+                                Button { text: T.get("common.reload"); enabled: !root.props-busy; clicked => { if (root.props-dirty) { root.ask-discard("", "", ""); } else { root.load-props(); } } }
                                 Button { text: T.get("common.save"); primary: true; enabled: root.props-dirty && !root.props-busy; clicked => { root.save-props(); } }
                             }
                             HorizontalLayout {
@@ -940,11 +997,11 @@ export component AppWindow inherits Window {
             VerticalBox {
                 Text {
                     text: root.confirm-action == "stop"
-                        ? T.format("confirm.stop", ["name", root.selected])
+                        ? T.format("confirm.stop", ["name", root.selected-name])
                         : root.confirm-action == "restart"
-                        ? T.format("confirm.restart", ["name", root.selected])
+                        ? T.format("confirm.restart", ["name", root.selected-name])
                         : root.confirm-action == "plugin-remove"
-                        ? T.format("confirm.plugin_remove", ["plugin", root.confirm-target, "name", root.selected])
+                        ? T.format("confirm.plugin_remove", ["plugin", root.confirm-target, "name", root.selected-name])
                         : root.confirm-action == "plugin-rollback"
                         ? T.format("confirm.plugin_rollback", ["plugin", root.confirm-target])
                         : T.format("confirm.discard", ["file", root.confirm-target]);
@@ -973,7 +1030,7 @@ export component AppWindow inherits Window {
                                 root.edit-dirty = false;
                                 root.props-dirty = false;
                                 if (root.pending-select != "") {
-                                    root.do-select(root.pending-select);
+                                    root.do-select(root.pending-select, root.pending-select-name);
                                 } else if (root.pending-open != "") {
                                     root.open-file(root.pending-open);
                                 } else {
@@ -996,6 +1053,15 @@ export component AppWindow inherits Window {
         Text { text: T.get("create.title"); font-size: 16px; font-weight: 700; }
         GridLayout {
             spacing: 8px;
+            Row {
+                Text { text: T.get("create.source"); vertical-alignment: center; }
+                ComboBox {
+                    model: root.create-source-names;
+                    current-index <=> root.create-source;
+                    enabled: !root.create-busy;
+                    selected => { root.create-source-changed(root.create-source-ids[self.current-index]); }
+                }
+            }
             Row {
                 Text { text: T.get("common.name"); vertical-alignment: center; }
                 LineEdit { text <=> root.create-name; placeholder-text: T.get("create.name_hint"); }
@@ -1034,9 +1100,9 @@ export component AppWindow inherits Window {
             Button {
                 text: T.get("create.button");
                 primary: true;
-                enabled: !root.create-busy && root.create-name != "" && root.create-core >= 0 && root.create-memory != "";
+                enabled: !root.create-busy && root.create-source < root.create-source-ids.length && root.create-name != "" && root.create-core >= 0 && root.create-memory != "";
                 clicked => {
-                    root.create-instance(root.create-name, root.core-names[root.create-core], root.create-memory,
+                    root.create-instance(root.create-source-ids[root.create-source], root.create-name, root.core-names[root.create-core], root.create-memory,
                         root.create-proxy > 0 ? root.proxies[root.create-proxy] : "", root.create-autostart, root.create-plugins,
                         root.create-java == 0 ? "" : ["", "8", "11", "17", "21", "25"][root.create-java]);
                 }
@@ -1046,7 +1112,7 @@ export component AppWindow inherits Window {
 
     // ---------------------------------------------------------- reset world
     if root.dialog == "world-reset": DialogFrame {
-        Text { text: T.format("reset.title", ["name", root.selected]); font-size: 16px; font-weight: 700; }
+        Text { text: T.format("reset.title", ["name", root.selected-name]); font-size: 16px; font-weight: 700; }
         Warning { text: T.get("reset.warning"); }
         CheckBox { text: T.get("reset.whole"); checked <=> root.reset-whole; }
         if !root.reset-whole: HorizontalLayout {
@@ -1067,7 +1133,7 @@ export component AppWindow inherits Window {
             CheckBox { text: T.get("reset.new_seed"); checked <=> root.reset-new-seed; }
             LineEdit { enabled: root.reset-new-seed; text <=> root.reset-seed; placeholder-text: T.get("reset.seed_hint"); }
         }
-        Text { text: T.format("confirm.type_name", ["name", root.selected]); wrap: word-wrap; }
+        Text { text: T.format("confirm.type_name", ["name", root.selected-name]); wrap: word-wrap; }
         LineEdit { text <=> root.typed-name; }
         HorizontalLayout {
             alignment: end;
@@ -1076,7 +1142,7 @@ export component AppWindow inherits Window {
             Button {
                 text: T.get("reset.button");
                 primary: true;
-                enabled: root.typed-name == root.selected && (root.reset-whole || root.reset-overworld || root.reset-nether || root.reset-end);
+                enabled: root.typed-name == root.selected-name && (root.reset-whole || root.reset-overworld || root.reset-nether || root.reset-end);
                 clicked => {
                     root.reset-world(
                         root.reset-whole ? "" : ((root.reset-overworld ? "overworld," : "") + (root.reset-nether ? "nether," : "") + (root.reset-end ? "end" : "")),
@@ -1089,9 +1155,9 @@ export component AppWindow inherits Window {
 
     // ---------------------------------------------------------- delete instance
     if root.dialog == "delete": DialogFrame {
-        Text { text: T.format("delete.title", ["name", root.selected]); font-size: 16px; font-weight: 700; }
+        Text { text: T.format("delete.title", ["name", root.selected-name]); font-size: 16px; font-weight: 700; }
         Warning { text: T.get("delete.warning"); }
-        Text { text: T.format("confirm.type_name", ["name", root.selected]); wrap: word-wrap; }
+        Text { text: T.format("confirm.type_name", ["name", root.selected-name]); wrap: word-wrap; }
         LineEdit { text <=> root.typed-name; }
         HorizontalLayout {
             alignment: end;
@@ -1100,7 +1166,7 @@ export component AppWindow inherits Window {
             Button {
                 text: T.get("common.delete");
                 primary: true;
-                enabled: root.typed-name == root.selected;
+                enabled: root.typed-name == root.selected-name;
                 clicked => {
                     root.delete-instance();
                     root.dialog = "";
@@ -1114,6 +1180,34 @@ export component AppWindow inherits Window {
         border-width: 1px;
         border-color: Palette.border;
     }
+    // ---------------------------------------------------------- key passphrase
+    // Asked when a source's key is encrypted; kept in memory until the GUI closes, never saved.
+    if SettingsState.pass-source != "": DialogFrame {
+        box-width: 460px;
+        Text { text: T.get("pass.title"); font-size: 16px; font-weight: 700; }
+        Text { text: T.format("pass.body", ["source", SettingsState.pass-source-name]); wrap: word-wrap; }
+        Text { text: SettingsState.pass-key; font-family: "Consolas"; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+        if SettingsState.pass-wrong: Warning { text: T.get("conn.wrong_passphrase"); }
+        pass-edit := LineEdit {
+            text <=> SettingsState.passphrase;
+            input-type: password;
+            accepted => { SettingsState.passphrase-entered(); }
+        }
+        Text { text: T.get("pass.note"); font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: T.get("common.cancel"); clicked => { SettingsState.passphrase-cancelled(); } }
+            Button {
+                text: T.get("conn.connect");
+                primary: true;
+                enabled: SettingsState.passphrase != "";
+                clicked => { SettingsState.passphrase-entered(); }
+            }
+        }
+        init => { pass-edit.focus(); }
+    }
+
     if !WindowCtl.maximized: ResizeEdge {
         x: root.edge; y: 0; width: root.width - 2 * root.edge; height: root.edge;
         direction: 0; mouse-cursor: ns-resize;
