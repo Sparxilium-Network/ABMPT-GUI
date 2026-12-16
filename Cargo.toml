@@ -6,7 +6,7 @@ description = "Desktop status view and console for an ABMPT service"
 license = "AGPL-3.0-only"
 publish = false
 
-# Separate from the service crate: the container build never compiles the GUI.
+# A standalone crate (its own repository); the empty table keeps Cargo from looking for a parent workspace.
 [workspace]
 
 [dependencies]

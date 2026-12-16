@@ -1,5 +1,5 @@
 // Noto Sans TC (SIL OFL 1.1), compiled into the executable; see assets/README.md.
-import "../../assets/fonts/NotoSansTC-VariableFont_wght.ttf";
+import "../assets/fonts/NotoSansTC-VariableFont_wght.ttf";
 import { Button, LineEdit, CheckBox, ComboBox, ListView, TabWidget, VerticalBox, ScrollView, TextEdit, Palette } from "std-widgets.slint";
 import { Theme, AppearanceSync, WindowCtl, T } from "theme.slint";
 import { TitleBar } from "title_bar.slint";
@@ -248,7 +248,7 @@ component Warning inherits Text {
 
 export component AppWindow inherits Window {
     title: "ABMPT";
-    icon: @image-url("../../assets/icons/abmpt-256.png");
+    icon: @image-url("../assets/icons/abmpt-256.png");
     no-frame: true;
     default-font-family: Theme.font-family;
     default-font-weight: Theme.font-weight;

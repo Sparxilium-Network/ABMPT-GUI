@@ -1,0 +1,7 @@
+/target/
+.cargo/
+/.claude/
+/.codex/
+/.gemini/
+.cowork-internal/
+.reference-only/

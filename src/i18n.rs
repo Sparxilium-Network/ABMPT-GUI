@@ -208,9 +208,13 @@ mod tests {
     }
 
     /// Every server.properties key the service lets the GUI set has a description here, and no other.
+    /// Needs an ABMPT-MCP checkout: `ABMPT_SERVICE_DIR=<path> cargo test -- --ignored property_descriptions`.
     #[test]
+    #[ignore = "needs ABMPT_SERVICE_DIR pointing at an ABMPT-MCP checkout"]
     fn property_descriptions_match_the_service() {
-        let src = include_str!("../../src/instance/properties.rs");
+        let dir = std::env::var("ABMPT_SERVICE_DIR").expect("set ABMPT_SERVICE_DIR");
+        let src = std::fs::read_to_string(std::path::Path::new(&dir).join("src/instance/properties.rs"))
+            .expect("read the service's src/instance/properties.rs");
         let mut service: Vec<&str> =
             src.split("
     s(\"").skip(1).filter_map(|p| p.split('"').next()).collect();
