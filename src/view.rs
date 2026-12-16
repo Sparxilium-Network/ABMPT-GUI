@@ -109,6 +109,103 @@ pub fn rows(list: &[Value], stats: &Value) -> Vec<InstRow> {
         .collect()
 }
 
+/// Split a `bot-list` reply into the bots (each given `name` = its bot name, so they are
+/// found like instances) and the rest (`maxBots`, `idleTimeoutMinutes`).
+pub fn split_bot_list(r: Result<Value, String>) -> (Result<Value, String>, Result<Value, String>) {
+    match r {
+        Ok(Value::Object(mut m)) => {
+            let bots = match m.remove("bots") {
+                Some(Value::Array(a)) => a
+                    .into_iter()
+                    .filter_map(|mut b| {
+                        let name = b["bot"].as_str()?.to_string();
+                        b["name"] = Value::String(name);
+                        Some(b)
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            (Ok(Value::Array(bots)), Ok(Value::Object(m)))
+        }
+        Ok(_) => (Err("unexpected reply from bot-list".into()), Ok(Value::Null)),
+        Err(e) => (Err(e.clone()), Err(e)),
+    }
+}
+
+/// `bot-log` text: `lastId=<n>`, then one message per line (`(no messages)` when none).
+/// None when the first line is not `lastId=`.
+pub fn parse_bot_log(text: &str) -> Option<(u64, Vec<LogLine>)> {
+    let mut lines = text.lines();
+    let last = lines.next()?.strip_prefix("lastId=")?.trim().parse().ok()?;
+    let out = lines
+        .filter(|l| !l.is_empty() && *l != "(no messages)" && *l != "(more entries available)")
+        .map(|l| LogLine { text: l.into(), level: l.contains(" [event]") as i32 })
+        .collect();
+    Some((last, out))
+}
+
+pub fn bot_color(state: &str) -> Color {
+    match state {
+        "online" => Color::from_rgb_u8(0x3c, 0xb3, 0x71),
+        "connecting" => Color::from_rgb_u8(0xe0, 0xa0, 0x20),
+        _ => Color::from_rgb_u8(0x90, 0x90, 0x90),
+    }
+}
+
+/// Bots under a TestDummy source: name, state and the server it joined.
+pub fn bot_rows(list: &[Value]) -> Vec<InstRow> {
+    list.iter()
+        .enumerate()
+        .map(|(idx, b)| {
+            let state = b["state"].as_str().unwrap_or("?");
+            let server = b["server"].as_str().unwrap_or("");
+            InstRow {
+                name: b["name"].as_str().unwrap_or("").into(),
+                status: format!("{} · {server}", crate::i18n::bot_state(state)).into(),
+                status_color: bot_color(state),
+                group_start: idx > 0,
+                ..Default::default()
+            }
+        })
+        .collect()
+}
+
+/// The header note of a connected TestDummy source: bot count and limit.
+pub fn bot_summary(count: usize, info: &Value) -> String {
+    match info["maxBots"].as_u64() {
+        Some(max) => trf("bot.summary_max", &[("count", &count), ("max", &max)]),
+        None => trf("bot.summary", &[("count", &count)]),
+    }
+}
+
+/// `2026-12-17T10:00:00.000Z` → `2026-12-17 10:00:00 UTC`.
+fn fmt_iso(v: &Value) -> String {
+    let Some(t) = v.as_str() else { return String::new() };
+    match t.strip_suffix('Z').and_then(|t| t.split_once('T')) {
+        Some((d, time)) => format!("{d} {} UTC", time.split('.').next().unwrap_or(time)),
+        None => t.to_string(),
+    }
+}
+
+/// The facts shown for a selected bot.
+pub fn bot_facts(b: &Value) -> Vec<Fact> {
+    let mut f = Vec::new();
+    let mut add = |k: &'static str, v: String| {
+        if !v.is_empty() {
+            f.push(Fact { key: tr(k).into(), value: v.into() });
+        }
+    };
+    let str_of = |k: &str| b[k].as_str().unwrap_or("").to_string();
+    add("bot.fact_server", str_of("server"));
+    add("bot.fact_version", str_of("version"));
+    add("bot.fact_last_error", str_of("lastError"));
+    add("bot.fact_disconnect", str_of("lastDisconnectReason"));
+    add("bot.fact_created", fmt_iso(&b["createdAt"]));
+    add("bot.fact_last_used", fmt_iso(&b["lastUsed"]));
+    add("bot.fact_removed_after", fmt_iso(&b["removedIfIdleUntil"]));
+    f
+}
+
 pub fn host_text(stats: &Value) -> String {
     let h = &stats["host"];
     let mut parts = Vec::new();
@@ -675,6 +772,30 @@ mod tests {
         ];
         assert_eq!(texts(&merge_log(&logs, &blocks)), ["> old", "a", "b", "> list", "0 players", "c", "> tps", "> next"]);
         assert_eq!(texts(&merge_log(&[], &blocks[..1])), ["> list", "0 players"]);
+    }
+
+    #[test]
+    fn bot_list_and_log() {
+        let reply = serde_json::json!({
+            "maxBots": 10, "idleTimeoutMinutes": 30,
+            "bots": [{"bot": "Alice", "server": "mc:25565", "state": "online", "createdAt": "2026-12-17T10:00:00.000Z"}, {"x": 1}]
+        });
+        let (list, info) = split_bot_list(Ok(reply));
+        let list = list.unwrap();
+        assert_eq!(list.as_array().unwrap().len(), 1);
+        assert_eq!(list[0]["name"], "Alice");
+        assert_eq!(info.unwrap()["maxBots"], 10);
+        assert!(split_bot_list(Err("x".into())).0.is_err());
+        assert_eq!(fmt_iso(&list[0]["createdAt"]), "2026-12-17 10:00:00 UTC");
+        let rows = bot_rows(list.as_array().unwrap());
+        assert_eq!(rows[0].name, "Alice");
+
+        let (last, lines) = parse_bot_log("lastId=12\n#11 10:00:00 [chat] <Bob> hi\n#12 10:00:01 [event] spawned\n(more entries available)").unwrap();
+        assert_eq!(last, 12);
+        assert_eq!(lines.len(), 2);
+        assert_eq!((lines[0].level, lines[1].level), (0, 1));
+        assert_eq!(parse_bot_log("lastId=0\n(no messages)").unwrap(), (0, vec![]));
+        assert!(parse_bot_log("No bot named x").is_none());
     }
 
     #[test]

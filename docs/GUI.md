@@ -1,10 +1,10 @@
 # Desktop GUI (abmpt-gui)
 
-> Last modified: 2026-12-17 | Base commit: `073d8d9`
+> Last modified: 2026-12-17 | Base commit: `e8561e2`
 
 English | [繁體中文](zh-tw/GUI.md)
 
-ABMPT-GUI is a desktop program (Rust + [Slint](https://slint.dev)) for watching each instance's status live, typing console commands, uploading and removing plugins, editing config files, and managing the AI tokens. It connects to one or more [ABMPT-MCP](https://github.com/Sparxilium-Network/ABMPT-MCP) services ("sources") over SSH with an admin key and runs on any computer that can reach them, with no login on the hosts. Each source has its own connection; nothing is relayed through another service. The interface is available in Traditional Chinese and English.
+ABMPT-GUI is a desktop program (Rust + [Slint](https://slint.dev)) for watching each instance's status live, typing console commands, uploading and removing plugins, editing config files, and managing the AI tokens. It can also watch and remove the test bots of [ABMPT-TestDummy](https://github.com/Sparxilium-Network/ABMPT-TestDummy). It connects to one or more [ABMPT-MCP](https://github.com/Sparxilium-Network/ABMPT-MCP) or ABMPT-TestDummy services ("sources") over SSH with an admin key and runs on any computer that can reach them, with no login on the hosts. Each source has its own connection; nothing is relayed through another service. The interface is available in Traditional Chinese and English.
 
 ## Enabling it (server side)
 
@@ -15,6 +15,8 @@ Off by default. On the host, run `sudo ./setup.sh`, choose Setup and answer yes 
 3. At the end the script prints the server fingerprint `server fingerprint SHA256:…`. Note it down: you compare it on the GUI's first connection.
 
 Admin keys can only be changed in setup.sh. Details (key list, algorithms, host key) are in ABMPT-MCP's [DEPLOY.md](https://github.com/Sparxilium-Network/ABMPT-MCP/blob/main/docs/DEPLOY.md#desktop-gui).
+
+**ABMPT-TestDummy**: run its setup again and turn on the desktop GUI in step 4. Its admin channel uses its own SSH port (default **3401**), the subsystem `testdummy-admin` and the same rules (ML-KEM key exchange only, Ed25519 / ECDSA P-384 / P-521 keys, host key checked on first use); setup prints the host key fingerprint. Details are in TestDummy's [ADMIN-SSH.md](https://github.com/Sparxilium-Network/ABMPT-TestDummy/blob/main/docs/ADMIN-SSH.md).
 
 ## Building
 
@@ -52,15 +54,25 @@ The main window has no system frame. The top left of the title bar has two tabs,
 
 CPU, memory, TPS and host information come from the service's `instance_stats` tool.
 
+### ABMPT-TestDummy bots
+
+Under a TestDummy source the list shows its bots instead of instances: name, state (online, connecting, offline) and the server it joined; the source's row shows the bot count and the limit. The list is read every 3 seconds (`bot-list`). Selecting a bot shows:
+
+- the server, version, last error, last disconnect reason, creation time, last use by an AI and the time it is removed if still idle (times in UTC);
+- **Messages received**: the bot's message log (chat, system messages, action bar, titles, its own events in yellow), oldest first. Only new messages are read each time (`bot-log` from the last `lastId`); up to 2000 lines are kept. Following, scrolling and copying work as in the console.
+- **Remove bot**: asks for confirmation, then disconnects the bot and deletes it with its log (`bot-remove`); AI clients using it then get "No bot named …".
+
+The admin channel does not count as using a bot, so watching one does not keep it from being removed when idle. Creating bots and the instance tabs, actions and console are not available for bots; bots are created by AI clients.
+
 ## Settings page
 
 Switch to it with the "Settings" tab at the top left of the title bar, and back with "Instances". The settings page is inside the main window, not a separate window; the instances view keeps its state (selected instance, unsaved edits) while you switch.
 
 ### Sources
 
-The left column lists every source: its connection light, name and address. The tick box chooses whether the source is **shown**: shown sources appear on the main view and connect at startup; an unticked source is disconnected and left out. "Add source" adds an empty one. Click a source to manage it on the right, in up to three tabs: **Connection**, and for ABMPT-MCP sources **AI tokens** and **Core jars**.
+The left column lists every source: its connection light, name and address. The tick box chooses whether the source is **shown**: shown sources appear on the main view and connect at startup; an unticked source is disconnected and left out. "Add source" adds an empty one. Click a source to manage it on the right, in up to three tabs: **Connection**, and for ABMPT-MCP sources **AI tokens** and **Core jars** (TestDummy sources only have Connection).
 
-Any number of sources can be set up, for example three ABMPT-MCP services and five ABMPT-TestDummy services. **ABMPT-TestDummy is not supported yet**: its admin channel is still being built, so such a source can be saved but not connected, and the list shows it as "not supported yet".
+Any number of sources can be set up, for example three ABMPT-MCP services and five ABMPT-TestDummy services.
 
 #### Connection
 
@@ -69,7 +81,7 @@ Any number of sources can be set up, for example three ABMPT-MCP services and fi
 | Name | Shown in the list and on the main view. |
 | Type | ABMPT-MCP or ABMPT-TestDummy. |
 | Address | The service host's IP or host name, e.g. `192.168.1.10`. |
-| SSH port | The port set in setup.sh, default 3302. |
+| SSH port | The port set in setup.sh: default 3302 for ABMPT-MCP, 3401 for ABMPT-TestDummy. Changing the type switches between the two defaults. |
 | Private key | The drop-down lists the OpenSSH private keys in `~/.ssh` (Windows: `%USERPROFILE%\.ssh`) with type, comment and fingerprint; "Browse…" picks another file, or type a path. Unsupported keys are marked. |
 | Host key | The trusted server fingerprint for this address and port. "Forget" deletes it, so the next connection asks again. |
 
@@ -81,11 +93,11 @@ After pressing "Connect":
 
 - **First connection to this address and port**: the server's fingerprint is shown. Compare it with the `server fingerprint` setup.sh printed, and **only press "Trust and connect" if they are identical**. The fingerprint is saved in the config file and compared automatically from then on.
 - **Fingerprint changed**: a red warning shows the old and new fingerprints, and no connection is made. This only happens if `data/ssh/` was deleted on the server (a reinstall, for example); otherwise someone may be intercepting the connection. Only press "Trust new key" once you know why.
-- **Other errors**: key refused (not added in setup.sh), wrong passphrase, not an OpenSSH private key, unsupported key type, connection refused (GUI not enabled, or the port not open on this address), host not found, no answer — each is explained on this page. Lost connections show their reason here and on the source's row in the list.
+- **Other errors**: key refused (not added in setup.sh), wrong passphrase, not an OpenSSH private key, unsupported key type, connection refused (GUI not enabled, or the port not open on this address), host not found, no answer, a service of the other type (the source's type or port is wrong) — each is explained on this page. Lost connections show their reason here and on the source's row in the list.
 
 Once connected it shows "Connected to host:port as ssh:<key comment>"; that identity is the name used in the audit log.
 
-At startup every shown ABMPT-MCP source with a trusted fingerprint connects on its own (asking for passphrases as needed). With no source ready, the settings page opens. A failed connection or a fingerprint to confirm opens that source's page.
+At startup every shown source with a trusted fingerprint connects on its own (asking for passphrases as needed). With no source ready, the settings page opens. A failed connection or a fingerprint to confirm opens that source's page.
 
 #### AI tokens
 

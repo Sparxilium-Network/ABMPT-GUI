@@ -21,7 +21,7 @@ pub struct Source {
     pub kind: String,
     /// Host name or IP address.
     pub host: String,
-    /// SSH port (`ABMPT_SSH_PORT` for ABMPT).
+    /// SSH port (`ABMPT_SSH_PORT` for ABMPT, `TESTDUMMY_SSH_PORT` for TestDummy).
     pub port: u16,
     /// OpenSSH private key file. Its passphrase is never saved.
     pub key_path: String,
@@ -64,7 +64,7 @@ impl Source {
     }
 }
 
-/// Source types; only ABMPT can connect yet (TestDummy's admin channel is not settled).
+/// Source types: ABMPT-MCP (instances) and ABMPT-TestDummy (bots, `testdummy-admin` channel).
 pub const KINDS: [&str; 2] = ["abmpt", "testdummy"];
 
 /// A new id not used by `taken`.
@@ -123,6 +123,13 @@ impl Default for Settings {
 }
 
 pub const DEFAULT_PORT: u16 = 3302;
+/// Default SSH port of TestDummy's admin channel.
+pub const TESTDUMMY_PORT: u16 = 3401;
+
+/// The default port for a source type (`KINDS` index).
+pub fn default_port(kind: i32) -> u16 {
+    if kind == 1 { TESTDUMMY_PORT } else { DEFAULT_PORT }
+}
 
 impl Settings {
     /// The trusted fingerprint of a source's address.

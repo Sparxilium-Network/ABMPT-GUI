@@ -149,7 +149,7 @@ impl Ctx {
     fn address(sw: &SettingsState) -> Result<(String, u16), String> {
         let host = sw.get_host().trim().to_string();
         let port = sw.get_port().trim().to_string();
-        let port = if port.is_empty() { Ok(config::DEFAULT_PORT) } else { port.parse::<u16>().map_err(|_| ()) };
+        let port = if port.is_empty() { Ok(config::default_port(sw.get_src_kind())) } else { port.parse::<u16>().map_err(|_| ()) };
         match (host.is_empty(), port) {
             (false, Ok(p)) if p > 0 => Ok((host, p)),
             _ => Err(tr("conn.incomplete").into()),
@@ -194,9 +194,6 @@ impl Ctx {
     /// Connect a source; asks for the key's passphrase first when it has one that was not typed yet.
     pub fn connect_source(&self, id: &str) {
         let Some(src) = self.source(id) else { return };
-        if !src.is_abmpt() {
-            return;
-        }
         if src.host.trim().is_empty() || src.key_path.trim().is_empty() {
             let _ = self.tx.send(Cmd::ConnectInvalid(src.id, tr("conn.incomplete").into()));
             return;
@@ -210,6 +207,7 @@ impl Ctx {
         let known = self.prefs.borrow().known_fingerprint(&src).map(str::to_string);
         let _ = self.tx.send(Cmd::Connect(ConnectReq {
             source: src.id.clone(),
+            service: if src.is_abmpt() { ssh::Service::Abmpt } else { ssh::Service::TestDummy },
             host: src.host.clone(),
             port: src.port,
             key_path: PathBuf::from(&src.key_path),
@@ -276,7 +274,7 @@ impl Ctx {
             let s = self.prefs.borrow();
             s.sources
                 .iter()
-                .filter(|src| src.visible && src.is_abmpt() && !src.host.is_empty() && s.known_fingerprint(src).is_some())
+                .filter(|src| src.visible && !src.host.is_empty() && s.known_fingerprint(src).is_some())
                 .map(|src| src.id.clone())
                 .collect()
         };
@@ -327,7 +325,7 @@ impl Ctx {
             let Some(src) = s.sources.iter_mut().find(|x| x.id == id) else { return };
             src.visible = visible;
             let src = src.clone();
-            visible && src.is_abmpt() && !src.host.is_empty() && s.known_fingerprint(&src).is_some()
+            visible && !src.host.is_empty() && s.known_fingerprint(&src).is_some()
         };
         self.save();
         self.sync_sources();

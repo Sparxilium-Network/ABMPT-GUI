@@ -302,7 +302,7 @@ export component SettingsPage inherits Rectangle {
                     spacing: 10px;
                     alignment: start;
                     Heading { text: SettingsState.src-name != "" ? SettingsState.src-name : T.get("settings.nav_connection"); }
-                    Hint { text: T.get("conn.description"); }
+                    Hint { text: SettingsState.abmpt ? T.get("conn.description") : T.get("conn.description_testdummy"); }
                     HorizontalLayout {
                         spacing: 8px;
                         Label { text: T.get("common.name"); }
@@ -320,10 +320,17 @@ export component SettingsPage inherits Rectangle {
                             model: SettingsState.kinds;
                             current-index <=> SettingsState.src-kind;
                             enabled: !root.connected && !root.connecting;
-                            selected => { SettingsState.save-source(); }
+                            selected => {
+                                // The other type's default port follows the type.
+                                if (self.current-index == 1 && SettingsState.port == "3302") {
+                                    SettingsState.port = "3401";
+                                } else if (self.current-index == 0 && SettingsState.port == "3401") {
+                                    SettingsState.port = "3302";
+                                }
+                                SettingsState.save-source();
+                            }
                         }
                     }
-                    if !SettingsState.abmpt: Hint { text: T.get("source.testdummy_pending"); color: Theme.warn; }
                     HorizontalLayout {
                         spacing: 8px;
                         Label { text: T.get("conn.address"); }
@@ -341,7 +348,7 @@ export component SettingsPage inherits Rectangle {
                         LineEdit {
                             width: 110px;
                             text <=> SettingsState.port;
-                            placeholder-text: "3302";
+                            placeholder-text: SettingsState.abmpt ? "3302" : "3401";
                             input-type: number;
                             enabled: !root.connected && !root.connecting;
                             edited => { SettingsState.address-edited(); }
@@ -434,7 +441,7 @@ export component SettingsPage inherits Rectangle {
                         if !root.connected: Button {
                             text: T.get("conn.connect");
                             primary: true;
-                            enabled: !root.connecting && SettingsState.abmpt;
+                            enabled: !root.connecting;
                             clicked => { SettingsState.connect(); }
                         }
                         if root.connected: Button {

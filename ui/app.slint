@@ -287,6 +287,8 @@ export component AppWindow inherits Window {
     in property <styled-text> log-text;
     // server (Paper/Folia) or velocity
     in property <string> d-kind;
+    // the selected row is a TestDummy bot (its own detail view: facts, log, remove)
+    in property <bool> d-bot;
     in property <[PluginRow]> plugins;
     in property <bool> plugin-busy;
     in property <bool> action-running;
@@ -566,7 +568,44 @@ export component AppWindow inherits Window {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            if root.selected != "": VerticalLayout {
+            if root.selected != "" && root.d-bot: VerticalLayout {
+                horizontal-stretch: 1;
+                padding: 8px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: root.selected-name; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: root.selected-source-name; color: Theme.muted; vertical-alignment: center; }
+                    Text { text: root.d-status-text; color: root.d-status-color; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { text: T.get("bot.remove"); enabled: !root.action-running; clicked => { root.open-dialog("bot-remove"); } }
+                }
+                for f in root.facts: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: f.key; width: 160px; color: Palette.foreground.transparentize(35%); }
+                    Text { text: f.value; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+                Text { text: T.get("bot.log_title"); font-weight: 700; }
+                botlog := LogView {
+                    vertical-stretch: 1;
+                    text: root.log-text;
+                    serial: root.log-serial;
+                    follow: root.follow-log;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    CheckBox { text: T.get("console.follow_log"); checked <=> root.follow-log; toggled => { root.prefs-changed(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: botlog.held ? T.get("console.held") : T.get("console.select_hint");
+                        color: Palette.foreground.transparentize(0.4);
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                    Button { text: T.get("console.copy"); enabled: botlog.has-selection; clicked => { botlog.copy(); } }
+                }
+            }
+            if root.selected != "" && !root.d-bot: VerticalLayout {
                 horizontal-stretch: 1;
                 padding: 8px;
                 spacing: 6px;
@@ -1154,6 +1193,24 @@ export component AppWindow inherits Window {
     }
 
     // ---------------------------------------------------------- delete instance
+    if root.dialog == "bot-remove": DialogFrame {
+        Text { text: T.format("bot.remove_title", ["name", root.selected-name]); font-size: 16px; font-weight: 700; }
+        Text { text: T.get("bot.remove_body"); wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: T.get("common.cancel"); clicked => { root.dialog = ""; } }
+            Button {
+                text: T.get("bot.remove");
+                primary: true;
+                clicked => {
+                    root.delete-instance();
+                    root.dialog = "";
+                }
+            }
+        }
+    }
+
     if root.dialog == "delete": DialogFrame {
         Text { text: T.format("delete.title", ["name", root.selected-name]); font-size: 16px; font-weight: 700; }
         Warning { text: T.get("delete.warning"); }

@@ -39,6 +39,7 @@ const TRANSCRIPT_MAX: usize = 500;
 
 pub struct ConnectReq {
     pub source: String,
+    pub service: ssh::Service,
     pub host: String,
     pub port: u16,
     pub key_path: PathBuf,
@@ -64,7 +65,7 @@ pub struct SourceInfo {
     pub id: String,
     pub name: String,
     pub address: String,
-    /// Only ABMPT sources connect yet.
+    /// ABMPT-MCP (instances) or ABMPT-TestDummy (bots).
     pub abmpt: bool,
     pub visible: bool,
 }
@@ -242,12 +243,14 @@ struct CreateState {
     cores: Vec<String>,
 }
 
-/// One configured source and its connection.
+/// One configured source and its connection. A TestDummy source lists its bots in `list`
+/// (each with `name` = the bot) and keeps the rest of `bot-list` (limits) in `stats`.
 #[derive(Default)]
 struct Src {
     id: String,
     name: String,
     address: String,
+    /// false: ABMPT-TestDummy.
     abmpt: bool,
     visible: bool,
     client: Option<Client>,
@@ -298,6 +301,8 @@ struct State {
     admin: String,
     logs: Vec<LogLine>,
     log_serial: i32,
+    /// Selected bot: `lastId` of the last `bot-log` read (0 = read from the start).
+    bot_cursor: u64,
     /// Console commands sent per instance, shown inside the log.
     transcripts: HashMap<String, Vec<view::CmdBlock>>,
     next_cmd: u64,
@@ -339,7 +344,12 @@ impl State {
         Some((self.handle_of(src)?, name.to_string()))
     }
 
-    /// The listed instance a key points at.
+    /// Whether a key belongs to a TestDummy source (a bot).
+    fn is_bot(&self, key: &str) -> bool {
+        self.src(split_key(key).0).is_some_and(|s| !s.abmpt)
+    }
+
+    /// The listed instance (or bot) a key points at.
     fn instance(&self, key: &str) -> Option<&Value> {
         let (src, name) = split_key(key);
         self.src(src)?.list.iter().find(|i| i["name"] == name)
@@ -639,7 +649,13 @@ fn handle_cmd(st: &mut State, cmd: Cmd, ev: &mpsc::UnboundedSender<Event>) {
             tokio::spawn(async move {
                 let r = async {
                     let key = ssh::load_key(&req.key_path, &req.passphrase)?;
-                    let o = ssh::ConnectOptions { host: req.host, port: req.port, key, known_fingerprint: req.known };
+                    let o = ssh::ConnectOptions {
+                        service: req.service,
+                        host: req.host,
+                        port: req.port,
+                        key,
+                        known_fingerprint: req.known,
+                    };
                     Client::connect(o).await
                 }
                 .await;
@@ -780,11 +796,16 @@ fn handle_cmd(st: &mut State, cmd: Cmd, ev: &mpsc::UnboundedSender<Event>) {
         }
         Cmd::Delete(key) => {
             let Some((h, name)) = st.target(&key) else { return };
+            let bot = st.is_bot(&key);
             st.action_running = true;
-            st.message = trf("delete.running", &[("name", &name)]);
+            st.message = trf(if bot { "bot.removing" } else { "delete.running" }, &[("name", &name)]);
             let ev = ev.clone();
             tokio::spawn(async move {
-                let r = h.call("instance_delete", json!({"name": name, "confirm": true})).await;
+                let r = if bot {
+                    h.call("bot-remove", json!({"bot": name})).await
+                } else {
+                    h.call("instance_delete", json!({"name": name, "confirm": true})).await
+                };
                 let _ = ev.send(Event::Deleted(key, r));
             });
         }
@@ -978,6 +999,7 @@ fn select(st: &mut State, name: String) {
     st.selected = Some(name);
     st.logs.clear();
     st.log_serial += 1;
+    st.bot_cursor = 0;
     st.plugins = Value::Null;
     // An empty owner makes the Config files tab list again when it is shown.
     st.files = Files { list: Some(Default::default()), open: Some(Default::default()), ..Default::default() };
@@ -1032,7 +1054,7 @@ fn connect_failed(st: &mut State, src: &mut Src, e: ConnectError) {
             st.trust = Some((id.clone(), actual, expected));
             t
         }
-        ConnectError::AuthRejected => tr("conn.key_refused").into(),
+        ConnectError::AuthRejected => tr(if src.abmpt { "conn.key_refused" } else { "conn.key_refused_testdummy" }).into(),
         ConnectError::NeedsPassphrase => {
             st.ask_passphrase = Some((id.clone(), false));
             tr("conn.needs_passphrase").into()
@@ -1048,6 +1070,8 @@ fn connect_failed(st: &mut State, src: &mut Src, e: ConnectError) {
         ConnectError::Key(e) => trf("conn.key_error", &[("error", &e)]),
         ConnectError::Network(e) => trf("conn.failed", &[("error", &e)]),
         ConnectError::Timeout => trf("conn.failed", &[("error", &tr("conn.timeout"))]),
+        ConnectError::WrongService(name) => trf("conn.wrong_service", &[("name", &name)]),
+        ConnectError::SubsystemRefused(name) => trf("conn.subsystem_refused", &[("name", &name)]),
     };
     st.message = format!("{}: {text}", src.name);
     src.conn = Conn::Failed(text);
@@ -1073,8 +1097,10 @@ fn handle_event(st: &mut State, ev: Event, tx: &mpsc::UnboundedSender<Event>) {
                     src.conn = Conn::Connected { host: host.clone(), identity: c.identity.clone() };
                     src.client = Some(c);
                     st.message = format!("{}: {}", src.name, trf("conn.connected", &[("host", &host)]));
+                    let abmpt = src.abmpt;
                     put_src(st, (i, src));
-                    if st.admin == id {
+                    // Tokens and core jars exist only on ABMPT-MCP.
+                    if st.admin == id && abmpt {
                         st.tokens = Tokens::default();
                         list_tokens(st, tx);
                         list_core_jars(st, tx);
@@ -1197,9 +1223,16 @@ fn handle_event(st: &mut State, ev: Event, tx: &mpsc::UnboundedSender<Event>) {
         Event::Deleted(key, r) => {
             st.action_running = false;
             let name = split_key(&key).1.to_string();
+            let bot = st.is_bot(&key);
             match r {
                 Ok(_) => {
-                    st.message = trf("delete.done", &[("name", &name)]);
+                    st.message = trf(if bot { "bot.removed" } else { "delete.done" }, &[("name", &name)]);
+                    if let Some((i, mut src)) = take_src(st, split_key(&key).0) {
+                        if bot {
+                            src.list.retain(|b| b["name"] != name.as_str());
+                        }
+                        put_src(st, (i, src));
+                    }
                     if is_selected(st, &key) {
                         st.selected = None;
                         st.logs.clear();
@@ -1207,7 +1240,7 @@ fn handle_event(st: &mut State, ev: Event, tx: &mpsc::UnboundedSender<Event>) {
                         st.deselect = true;
                     }
                 }
-                Err(e) => st.message = trf("delete.failed", &[("error", &e)]),
+                Err(e) => st.message = trf(if bot { "bot.remove_failed" } else { "delete.failed" }, &[("error", &e)]),
             }
         }
         Event::Props(name, r) => {
@@ -1367,6 +1400,7 @@ fn drop_session(st: &mut State, src: &mut Src) {
 fn clear_selection(st: &mut State) {
     st.selected = None;
     st.deselect = true;
+    st.bot_cursor = 0;
     st.logs.clear();
     st.log_serial += 1;
     st.action_running = false;
@@ -1383,8 +1417,13 @@ async fn refresh(st: &mut State, sample: bool) {
     for src in &st.srcs {
         if let Some(h) = src.handle.clone() {
             let id = src.id.clone();
+            let abmpt = src.abmpt;
             reads.spawn(async move {
-                let (list, stats) = tokio::join!(h.call_json("instance_list", json!({})), h.call_json("instance_stats", json!({})));
+                let (list, stats) = if abmpt {
+                    tokio::join!(h.call_json("instance_list", json!({})), h.call_json("instance_stats", json!({})))
+                } else {
+                    view::split_bot_list(h.call_json("bot-list", json!({})).await)
+                };
                 (id, h.is_closed(), list, stats)
             });
         }
@@ -1411,7 +1450,7 @@ async fn refresh(st: &mut State, sample: bool) {
         if let Ok(s) = stats {
             src.stats = s;
         }
-        if sample {
+        if sample && src.abmpt {
             for inst in &src.list {
                 let name = inst["name"].as_str().unwrap_or("").to_string();
                 let s = view::stats_of(&src.stats, &name);
@@ -1433,6 +1472,10 @@ async fn refresh(st: &mut State, sample: bool) {
         return;
     }
     let Some((h, name)) = st.target(&key) else { return };
+    if st.is_bot(&key) {
+        read_bot_log(st, &key, &h, &name).await;
+        return;
+    }
     // Polled like the log: plugin_list from the GUI is not audited.
     let (r, plugins) = tokio::join!(
         h.call("logs_tail", json!({"name": name, "lines": LOG_LINES})),
@@ -1455,6 +1498,37 @@ async fn refresh(st: &mut State, sample: bool) {
     }
 }
 
+/// Bot log lines kept in the window.
+const BOT_LOG_MAX: usize = 2000;
+
+/// Append what the selected bot received since the last read (`bot-log` from `bot_cursor`).
+async fn read_bot_log(st: &mut State, key: &str, h: &Handle, name: &str) {
+    let r = h.call("bot-log", json!({"bot": name, "sinceId": st.bot_cursor, "limit": 500})).await;
+    if !is_selected(st, key) {
+        return;
+    }
+    match r.map(|t| view::parse_bot_log(&t)) {
+        Ok(Some((last, lines))) => {
+            if last < st.bot_cursor {
+                // A new bot with the same name: its log starts again.
+                st.logs.clear();
+                st.bot_cursor = 0;
+                st.log_serial += 1;
+                return;
+            }
+            st.bot_cursor = last;
+            if !lines.is_empty() {
+                st.logs.extend(lines);
+                let over = st.logs.len().saturating_sub(BOT_LOG_MAX);
+                st.logs.drain(..over);
+                st.log_serial += 1;
+            }
+        }
+        Ok(None) => st.message = trf("bot.log_failed", &[("error", &tr("bot.log_unexpected"))]),
+        Err(e) => st.message = trf("bot.log_failed", &[("error", &e)]),
+    }
+}
+
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(v)))
 }
@@ -1464,8 +1538,8 @@ fn tree_rows(st: &State) -> Vec<InstRow> {
     let mut rows = Vec::new();
     for src in st.srcs.iter().filter(|s| s.visible) {
         let folded = st.collapsed.contains(&src.id);
-        let note = if !src.abmpt {
-            tr("source.not_supported").to_string()
+        let note = if src.handle.is_some() && !src.abmpt {
+            view::bot_summary(src.list.len(), &src.stats)
         } else if src.handle.is_some() {
             let host = view::host_text(&src.stats);
             if host.is_empty() { trf("source.instances", &[("count", &src.list.len())]) } else { host }
@@ -1479,16 +1553,18 @@ fn tree_rows(st: &State) -> Vec<InstRow> {
             header: true,
             folded,
             status: note.into(),
-            status_color: view::conn_color(if src.abmpt { src.conn.state() } else { -1 }),
+            status_color: view::conn_color(src.conn.state()),
             ..Default::default()
         });
         if folded {
             continue;
         }
         if src.handle.is_some() && src.list.is_empty() {
-            rows.push(InstRow { empty: true, status: tr("list.empty").into(), ..Default::default() });
+            let text = if src.abmpt { tr("list.empty") } else { tr("bot.none") };
+            rows.push(InstRow { empty: true, status: text.into(), ..Default::default() });
         }
-        for mut r in view::rows(&src.list, &src.stats) {
+        let list = if src.abmpt { view::rows(&src.list, &src.stats) } else { view::bot_rows(&src.list) };
+        for mut r in list {
             r.key = key_of(&src.id, &r.name).into();
             r.source = src.name.clone().into();
             rows.push(r);
@@ -1506,8 +1582,8 @@ fn source_rows(st: &State) -> Vec<SourceRow> {
             name: s.name.clone().into(),
             address: s.address.clone().into(),
             visible: s.visible,
-            state: if s.abmpt { s.conn.state() } else { -1 },
-            color: view::conn_color(if s.abmpt { s.conn.state() } else { -1 }),
+            state: s.conn.state(),
+            color: view::conn_color(s.conn.state()),
         })
         .collect()
 }
@@ -1526,12 +1602,18 @@ fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
     let src = st.src(&sel_src);
     let source_name = src.map(|s| s.name.clone()).unwrap_or_default();
     let detail = st.instance(&sel).cloned();
+    let bot = src.is_some_and(|s| !s.abmpt);
     let stats = src.map(|s| &s.stats).cloned().unwrap_or(Value::Null);
     let charts = detail
         .as_ref()
+        .filter(|_| !bot)
         .map(|d| view::charts(d, src.and_then(|s| s.hist.get(&sel_name)), view::stats_of(&stats, &sel_name)))
         .unwrap_or_default();
-    let facts = detail.as_ref().map(|d| view::facts(d, view::stats_of(&stats, &sel_name))).unwrap_or_default();
+    let facts = match &detail {
+        Some(d) if bot => view::bot_facts(d),
+        Some(d) => view::facts(d, view::stats_of(&stats, &sel_name)),
+        None => Vec::new(),
+    };
     let plugins = view::plugin_rows(&st.plugins);
     let plugin_busy = st.plugin_busy;
     let kind = detail.as_ref().and_then(|d| d["kind"].as_str()).unwrap_or("").to_string();
@@ -1555,7 +1637,7 @@ fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
     let files_open = st.files.open.take();
     let files_saved = std::mem::take(&mut st.files.saved);
     let (files_busy, files_note, files_err) = (st.files.busy, st.files.note.clone(), st.files.note_error);
-    let status = detail.as_ref().and_then(|d| d["status"].as_str()).unwrap_or("").to_string();
+    let status = detail.as_ref().and_then(|d| d[if bot { "state" } else { "status" }].as_str()).unwrap_or("").to_string();
     // Merged again only when something changed (the window lays the text out again).
     let merged = if st.shown_serial == st.log_serial {
         None
@@ -1582,9 +1664,16 @@ fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
         ui.set_host_text(summary.into());
         ui.set_instances(model(rows));
         ui.set_selected_source_name(source_name.into());
-        ui.set_d_status(status.clone().into());
-        ui.set_d_status_text(i18n::status(&status).into());
-        ui.set_d_status_color(view::status_color(&status));
+        ui.set_d_bot(bot);
+        if bot {
+            ui.set_d_status(status.clone().into());
+            ui.set_d_status_text(i18n::bot_state(&status).into());
+            ui.set_d_status_color(view::bot_color(&status));
+        } else {
+            ui.set_d_status(status.clone().into());
+            ui.set_d_status_text(i18n::status(&status).into());
+            ui.set_d_status_color(view::status_color(&status));
+        }
         ui.set_facts(model(facts));
         ui.set_plugins(model(plugins));
         ui.set_d_kind(kind.into());

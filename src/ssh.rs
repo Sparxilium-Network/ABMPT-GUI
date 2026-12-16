@@ -1,4 +1,5 @@
-//! SSH connection to the service and MCP over its `abmpt-mcp` subsystem.
+//! SSH connection to a service and MCP over its admin subsystem: `abmpt-mcp` on ABMPT-MCP,
+//! `testdummy-admin` on ABMPT-TestDummy (same transport rules on both).
 //!
 //! Host keys are trusted on first use: without a remembered fingerprint the connection fails
 //! with [`ConnectError::UnknownHost`] carrying the server's fingerprint; once the user has
@@ -19,7 +20,7 @@ use rmcp::{
     service::{Peer, RunningService},
 };
 use russh::{
-    Disconnect, Preferred, cipher, client, compression, kex,
+    ChannelMsg, Disconnect, Preferred, cipher, client, compression, kex,
     keys::{Algorithm, EcdsaCurve, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate},
     mac,
 };
@@ -27,7 +28,31 @@ use serde_json::Value;
 
 use crate::i18n::{tr, trf};
 
-const SUBSYSTEM: &str = "abmpt-mcp";
+/// Which service a source is; decides the subsystem and the name the server must report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    Abmpt,
+    TestDummy,
+}
+
+impl Service {
+    fn subsystem(self) -> &'static str {
+        match self {
+            Service::Abmpt => "abmpt-mcp",
+            Service::TestDummy => "testdummy-admin",
+        }
+    }
+
+    /// `serverInfo.name` the service must report (ABMPT-MCP is not checked: older versions
+    /// report other names).
+    fn server_name(self) -> Option<&'static str> {
+        match self {
+            Service::Abmpt => None,
+            Service::TestDummy => Some("ABMPT-TestDummy"),
+        }
+    }
+}
+
 const UPLOAD_SUBSYSTEM: &str = "abmpt-upload";
 const DOWNLOAD_SUBSYSTEM: &str = "abmpt-download";
 const SSH_USER: &str = "abmpt";
@@ -49,6 +74,10 @@ pub enum ConnectError {
     Key(String),
     Network(String),
     Timeout,
+    /// The service refused the subsystem (another type of service, or an old version).
+    SubsystemRefused(String),
+    /// Connected, but the service reports another name than the source's type expects.
+    WrongService(String),
 }
 
 pub fn fingerprint(key: &PublicKey) -> String {
@@ -198,6 +227,7 @@ pub struct Client {
 }
 
 pub struct ConnectOptions {
+    pub service: Service,
     pub host: String,
     pub port: u16,
     pub key: PrivateKey,
@@ -225,7 +255,7 @@ impl Client {
                 return Err(match (seen, o.known_fingerprint) {
                     (Some(fingerprint), None) => ConnectError::UnknownHost { fingerprint },
                     (Some(actual), Some(expected)) if actual != expected => ConnectError::HostKeyChanged { expected, actual },
-                    _ => ConnectError::Network(explain(&e.to_string())),
+                    _ => ConnectError::Network(explain(&e.to_string(), o.service)),
                 });
             }
         };
@@ -238,16 +268,39 @@ impl Client {
         if !auth.success() {
             return Err(ConnectError::AuthRejected);
         }
-        let channel = ssh.channel_open_session().await.map_err(|e| ConnectError::Network(e.to_string()))?;
+        let mut channel = ssh.channel_open_session().await.map_err(|e| ConnectError::Network(e.to_string()))?;
         channel
-            .request_subsystem(true, SUBSYSTEM)
+            .request_subsystem(true, o.service.subsystem())
             .await
             .map_err(|e| ConnectError::Network(e.to_string()))?;
+        // A service of the other type refuses the subsystem: say so instead of timing out.
+        let reply = tokio::time::timeout(CONNECT_TIMEOUT, async {
+            loop {
+                match channel.wait().await {
+                    Some(ChannelMsg::Success) => return Ok(()),
+                    Some(ChannelMsg::Failure) | None => return Err(()),
+                    Some(_) => {}
+                }
+            }
+        })
+        .await
+        .map_err(|_| ConnectError::Timeout)?;
+        if reply.is_err() {
+            let _ = ssh.disconnect(Disconnect::ByApplication, "subsystem refused", "en").await;
+            return Err(ConnectError::SubsystemRefused(o.service.subsystem().into()));
+        }
         let svc = tokio::time::timeout(CONNECT_TIMEOUT, ().serve(channel.into_stream()))
             .await
             .map_err(|_| ConnectError::Timeout)?
             .map_err(|e| ConnectError::Network(format!("MCP: {e}")))?;
         let peer = svc.peer().clone();
+        if let Some(want) = o.service.server_name() {
+            let name = peer.peer_info().and_then(|i| i.server_info.as_ref().map(|s| s.name.clone())).unwrap_or_default();
+            if name != want {
+                let _ = ssh.disconnect(Disconnect::ByApplication, "wrong service", "en").await;
+                return Err(ConnectError::WrongService(name));
+            }
+        }
         // Same rule as the service (ssh.rs: parse_admin_keys).
         let identity = if comment.is_empty() {
             format!("ssh:{}", &key_fp[..key_fp.len().min(19)])
@@ -267,12 +320,15 @@ impl Client {
 }
 
 /// A short explanation for common network failures; otherwise the error itself.
-fn explain(e: &str) -> String {
+fn explain(e: &str, service: Service) -> String {
     let has = |s: &str| e.to_ascii_lowercase().contains(&s.to_ascii_lowercase());
     // Windows words these in the system language, so the error codes are checked too
     // (10061 / 111 refused, 11001 host not found, 10060 / 110 timed out).
     if has("refused") || has("os error 10061") || has("os error 111)") {
-        tr("ssh.refused").into()
+        match service {
+            Service::Abmpt => tr("ssh.refused").into(),
+            Service::TestDummy => tr("ssh.refused_testdummy").into(),
+        }
     } else if has("No such host") || has("not known") || has("failed to lookup") || has("os error 11001") {
         tr("ssh.host_not_found").into()
     } else if has("NoCommonAlgo") || has("No common") {
@@ -471,6 +527,7 @@ mod tests {
         let port: u16 = std::env::var("ABMPT_E2E_PORT").unwrap().parse().unwrap();
         let key_path = PathBuf::from(std::env::var("ABMPT_E2E_KEY").unwrap());
         let opts = |known: Option<String>| ConnectOptions {
+            service: Service::Abmpt,
             host: host.clone(),
             port,
             key: load_key(&key_path, "").unwrap(),
@@ -500,9 +557,10 @@ mod tests {
 
     #[test]
     fn explains_refused() {
-        assert!(explain("Connection refused (os error 10061)").contains("step 5"));
-        assert!(explain("無法連線，因為目標電腦拒絕連線。 (os error 10061)").contains("step 5"));
-        assert!(explain("x (os error 10060)").contains("no answer"));
-        assert_eq!(explain("other"), "other");
+        assert!(explain("Connection refused (os error 10061)", Service::Abmpt).contains("step 5"));
+        assert!(explain("無法連線，因為目標電腦拒絕連線。 (os error 10061)", Service::Abmpt).contains("step 5"));
+        assert!(explain("Connection refused (os error 10061)", Service::TestDummy).contains("step 4"));
+        assert!(explain("x (os error 10060)", Service::Abmpt).contains("no answer"));
+        assert_eq!(explain("other", Service::Abmpt), "other");
     }
 }

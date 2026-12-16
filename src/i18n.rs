@@ -139,6 +139,16 @@ pub fn status(s: &str) -> String {
     }
 }
 
+/// A TestDummy bot's connection state.
+pub fn bot_state(s: &str) -> String {
+    match s {
+        "online" => tr("bot.state_online").into(),
+        "connecting" => tr("bot.state_connecting").into(),
+        "offline" => tr("bot.state_offline").into(),
+        other => other.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

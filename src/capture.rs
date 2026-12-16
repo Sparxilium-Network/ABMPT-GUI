@@ -3,6 +3,8 @@
 //! ABMPT_GUI_CAPTURE_SOURCES=<id>,<id> shows those sources in the settings.
 //! ABMPT_GUI_CAPTURE_SELECT=<instance> also selects that instance, sends
 //! `list` to its console and saves each detail tab and the restart confirmation.
+//! ABMPT_GUI_CAPTURE_BOT=<bot> selects a TestDummy bot, saves its view and the remove
+//! confirmation, and removes it when ABMPT_GUI_CAPTURE_BOT_REMOVE=1.
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 
@@ -138,10 +140,33 @@ fn admin_steps(name: String, core: String) -> Vec<Step> {
     v
 }
 
+fn bot_steps(name: String) -> Vec<Step> {
+    let mut v = vec![run(move |ui, _| {
+        let Some(row) = ui.get_instances().iter().find(|r| !r.header && !r.empty && r.name == name.as_str()) else { return };
+        ui.set_selected(row.key.clone());
+        ui.set_selected_name(row.name.clone());
+        ui.invoke_select(row.key);
+    })];
+    v.extend((0..3).map(|_| Step::Wait));
+    v.push(Step::SaveMain("main-bot.png"));
+    v.push(run(|ui, _| ui.set_dialog("bot-remove".into())));
+    v.push(Step::SaveMain("main-bot-remove-confirm.png"));
+    v.push(run(|ui, _| ui.set_dialog("".into())));
+    if std::env::var("ABMPT_GUI_CAPTURE_BOT_REMOVE").is_ok_and(|v| v == "1") {
+        v.push(run(|ui, _| ui.invoke_delete_instance()));
+        v.extend((0..3).map(|_| Step::Wait));
+        v.push(Step::SaveMain("main-bot-removed.png"));
+    }
+    v
+}
+
 fn steps(select: Option<String>) -> Vec<Step> {
     let mut v = vec![Step::Wait, Step::Wait];
     if let (Ok(name), Ok(core)) = (std::env::var("ABMPT_GUI_CAPTURE_ADMIN"), std::env::var("ABMPT_GUI_CAPTURE_ADMIN_CORE")) {
         v.extend(admin_steps(name, core));
+    }
+    if let Ok(name) = std::env::var("ABMPT_GUI_CAPTURE_BOT") {
+        v.extend(bot_steps(name));
     }
     if let Some(name) = select {
         v.push(run(move |ui, _| {
