@@ -44,7 +44,7 @@ ABMPT_SERVICE_DIR=<ABMPT-MCP 路徑> cargo test -- --ignored property_descriptio
 
 ```toml
 [build]
-target-dir = "G:/code/ABMPT-GUI"
+target-dir = "D:/cargo-target/abmpt-gui"
 ```
 
 `.cargo/` 已列在 `.gitignore`：這是個人設定，不進 Git。

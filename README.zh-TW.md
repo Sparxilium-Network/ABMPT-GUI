@@ -2,11 +2,11 @@
 
 <h1 align="center">ABMPT-GUI</h1>
 
-> 最後修改：2026-12-17 ｜ 基於 commit：`a1d2124`
+> 最後修改：2026-12-17 ｜ 基於 commit：`adb0747`
 
 <p align="center"><a href="README.md">English</a> | 繁體中文</p>
 
-[ABMPT-MCP](https://github.com/Sparxilium-Network/ABMPT-MCP) 服務的桌面程式（Windows、Linux、macOS）：即時查看每個 Minecraft 測試實例的狀態、CPU／記憶體／TPS 與日誌，輸入主控台指令，管理插件、設定檔、核心 jar 與 AI 的 token。它以管理金鑰透過 SSH 連線（只用 ML-KEM 金鑰交換），服務端要先在 `setup.sh` 啟用。
+[ABMPT-MCP](https://github.com/Sparxilium-Network/ABMPT-MCP) 服務的桌面程式（Windows、Linux、macOS）：即時查看每個 Minecraft 測試實例的狀態、CPU／記憶體／TPS 與日誌，輸入主控台指令，管理插件、設定檔、核心 jar 與 AI 的 token。也能列出 [ABMPT-TestDummy](https://github.com/Sparxilium-Network/ABMPT-TestDummy) 服務的測試 bot、查看它們收到的訊息並移除。一個視窗可以同時管理任意數量的這些服務（稱為「來源」），每個來源各自以管理金鑰透過 SSH 連線（只用 ML-KEM 金鑰交換），各服務要先在自己的 setup 啟用。
 
 ## 建置
 

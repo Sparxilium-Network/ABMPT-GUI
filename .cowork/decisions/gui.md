@@ -25,7 +25,7 @@
   - GUI 的目前值：Paper 取 1 分鐘平均，Folia 取中位數。
 
 - **舊版服務**：沒有 `instance_stats` 時 GUI 仍可使用，只是數值與圖表空白（`refresh` 忽略 stats 失敗）。
-- **本機建置輸出**（2026-12-08，使用者要求降低 C 槽寫入）：以專案根目錄與 `gui/` 的 `.cargo/config.toml` 設定 `target-dir`，使用者電腦上原為 `G:/code/ABMPT` 與 `G:/code/abmpt-gui`；2026-12-08 使用者要求 GUI 也放 `G:\code\ABMPT`，`gui/.cargo/config.toml` 改為同一個目錄（同時建置時一邊會等鎖）。`.cargo/` 列入 `.gitignore`（使用者選擇 .gitignore 而非 `.git/info/exclude`），屬個人設定不進 Git。
+- **本機建置輸出**（2026-12-08，使用者要求降低 C 槽寫入）：以專案根目錄與 `gui/` 的 `.cargo/config.toml` 設定 `target-dir`，使用者電腦上原本服務與 GUI 各一個目錄（在另一個磁碟）；2026-12-08 使用者要求 GUI 也放服務的目錄，`gui/.cargo/config.toml` 改為同一個目錄（同時建置時一邊會等鎖）。`.cargo/` 列入 `.gitignore`（使用者選擇 .gitignore 而非 `.git/info/exclude`），屬個人設定不進 Git。
 
 ## 實測發現與修正
 - **RCON 洗版**：Paper 每次 RCON 連線會在 log 寫「Thread RCON Client … started」與「… shutting down」兩行。服務讀玩家數（`list`）時就會連線，TUI 原本每 2 秒觸發一次，GUI 再加上 `tps`，log 幾乎被這些行佔滿。修正如下：
@@ -54,7 +54,7 @@
 - **建置**：release 版為單一 exe，約 24 MB。
 - **未驗證**：
   - Paper（本機沒有 Paper jar）的 `tps` 解析只有單元測試。
-  - 沒有在 .206 上實測。
+  - 沒有在測試主機上實測。
   - 沒有在 Linux／macOS 上建置 GUI。
 
 ## 列表改成樹狀（2026-12-08）

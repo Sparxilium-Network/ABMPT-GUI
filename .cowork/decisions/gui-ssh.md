@@ -19,7 +19,7 @@
 - 14／15：設定是獨立、可調整大小的視窗；連線頁含位址、port、指紋、金鑰選擇（掃 `.ssh`）、瀏覽私鑰、密語、連線／中斷；偏好設定含外觀、字型（Noto／Noto 粗體／系統）、語言；另有關於頁。
 - 16／17：中英雙語，預設跟隨系統、存在偏好設定；只翻譯 GUI，其他（服務、setup.sh）維持英文。
 - 22：管理金鑰只能在 setup.sh 管理；GUI 只能列出、新增、撤銷 token。使用者追問「GUI 管理 token 會被 AI 拿來自己 token 為何會跟 SSH 有關聯」：說明兩個通道的工具組分開，token 工具只掛在 SSH 通道上，AI 的 HTTPS 通道看不到。
-- 25：在分支上做。之後要求 GUI 的 Cargo 輸出也放 `G:\code\ABMPT`，不要另開 `G:\code\abmpt-gui`。
+- 25：在分支上做。之後要求 GUI 的 Cargo 輸出與服務放在同一個本機目錄，不另開目錄。
 
 ## 服務端（fb84729）
 - russh 0.65，`default-features = false, features = ["ring"]`（不用 aws-lc，Windows 不需 cmake／NASM）。
@@ -43,7 +43,7 @@
 - 私鑰：掃 `~/.ssh`，不解密就讀出型別、註解、指紋；加密的 OpenSSH 私鑰把註解放在加密區，改讀同名 `.pub`（公鑰相同才採用）。密語不存。
 - 視窗：主視窗 `no-frame`，標題列與縮放邊緣照 WHAT Plus（`slint::winit_030` 的 `drag_window`／`drag_resize_window`、Windows 11 圓角）；設定視窗用系統外框，大小另外記住。MISF 的做法：Slint global 每個視窗各一份，`Theme` 兩邊都要設定。
 - 翻譯：`.slint` 用 `@tr` ＋ bundled translations（`.po`，不用 msgctxt），Rust 端用 `i18n.rs` 的表。（2026-12-08 之後改為 MISF 式 JSON 與 key，見 `gui-i18n.md`。）
-- Cargo 輸出：`gui/.cargo/config.toml` 改成 `target-dir = "G:/code/ABMPT"`，與服務共用（exe 在 `G:\code\ABMPT\release\abmpt-gui.exe`）。舊的 `G:\code\abmpt-gui` 留給使用者刪除。
+- Cargo 輸出：`gui/.cargo/config.toml` 的 `target-dir` 改成與服務共用的本機目錄（exe 在該目錄的 `release/`）。舊目錄留給使用者刪除。
 
 ## 實測發現與修正
 - `select_bundled_translation` 在第一個視窗建立前呼叫會失敗（還沒有 Slint context），建立視窗時又自動選系統語言，結果設定英文仍顯示中文。改在建立視窗之後呼叫。
@@ -56,7 +56,7 @@
 - setup.sh：Debian 替身測試 18 個情境 95 項全部通過（含 GUI 啟用、選金鑰、P-384 貼上、RSA 被拒、全部取消即關閉、第 1 版 `.env` 升級到第 4 版）；expect 驅動 whiptail 跑完整流程（金鑰寫入、`ABMPT_SSH=on`）；`docker compose config` 確認 SSH port 發佈在綁定位址。
 - GUI：單元測試 15 項、clippy（含 capture feature）無警告。在 Windows 本機直接執行服務（`ABMPT_TLS=off`、`ABMPT_SSH=on`、127.0.0.1:3399），ignored 測試 `live_service` 通過：第一次連線要求信任、錯誤指紋回報改變、`instance_list`、建立／列出／撤銷 token；稽核紀錄身分為 `ssh:tester@pc`，不含 token。以 `capture` feature 截圖檢查主視窗與設定視窗各頁（中英文、淺色／深色、新 token 方塊、金鑰改變警告）。
 - 本機 Docker 容器實測（2026-12-08，`ABMPT_SSH=on`、TLS 開啟）：沒有管理金鑰時 SSH port 不開並寫警告；加入金鑰重啟後載入 2 把（RSA 跳過）；`ssh-keygen -lf` 指紋與服務 log 相同；`live_service` 通過；OpenSSH 10.6 的 exec、RSA、傳統 kex、port forwarding 都被拒。建立 Velocity 代理 + Folia lobby + 獨立 Folia solo 後以 capture 截圖：中文淺色與英文深色的列表、CPU／記憶體／TPS、圖表、插件、確認視窗正常；GUI 重啟代理、關閉與啟動 solo、建立與撤銷 token 都成功；稽核身分 `ssh:gui-tester@pc`、不含 token、沒有輪詢紀錄。修正（1c5357f）：token 頁在新 token 方塊展開時清單被擠掉，改為可捲動頁面；Velocircon 的 INFO 行納入「隱藏 RCON 連線訊息」。capture 新增 `ABMPT_GUI_CAPTURE_SELECT`／`_ACTION`（restart|stop|start）／`_TOKEN`。
-- 未驗證：compose 疊加檔實際啟動、.206 主機、手動操作（拖曳、縮放、最大化、瀏覽對話框、複製到剪貼簿、密語輸入）、Linux／macOS 上建置 GUI。
+- 未驗證：compose 疊加檔實際啟動、測試主機、手動操作（拖曳、縮放、最大化、瀏覽對話框、複製到剪貼簿、密語輸入）、Linux／macOS 上建置 GUI。
 
 ## 插件與設定檔管理（2026-12-08）
 使用者問「有沒有辦法做到可以在這個gui內改插件設定 上傳 刪除插件」。說明服務端已有 `plugin_remove`／`plugin_rollback`／`file_*`，缺的只有上傳（`PUT /upload` 需要 token，GUI 沒有）。問答結果：

@@ -44,7 +44,7 @@ Build output goes to `target/`. To put it on another disk, add a `.cargo/config.
 
 ```toml
 [build]
-target-dir = "G:/code/ABMPT-GUI"
+target-dir = "D:/cargo-target/abmpt-gui"
 ```
 
 `.cargo/` is in `.gitignore`: it is a personal setting and stays out of Git.

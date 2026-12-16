@@ -2,11 +2,11 @@
 
 <h1 align="center">ABMPT-GUI</h1>
 
-> Last modified: 2026-12-17 | Base commit: `a1d2124`
+> Last modified: 2026-12-17 | Base commit: `adb0747`
 
 <p align="center">English | <a href="README.zh-TW.md">繁體中文</a></p>
 
-A desktop program (Windows, Linux, macOS) for [ABMPT-MCP](https://github.com/Sparxilium-Network/ABMPT-MCP) services: watch each Minecraft test instance's status, CPU / memory / TPS and log live, type console commands, manage plugins, config files, core jars and the AI tokens. It connects over SSH with an admin key (ML-KEM key exchange only); the service has to enable it in its `setup.sh`.
+A desktop program (Windows, Linux, macOS) for [ABMPT-MCP](https://github.com/Sparxilium-Network/ABMPT-MCP) services: watch each Minecraft test instance's status, CPU / memory / TPS and log live, type console commands, manage plugins, config files, core jars and the AI tokens. It also lists the test bots of [ABMPT-TestDummy](https://github.com/Sparxilium-Network/ABMPT-TestDummy) services, shows their messages and removes them. One window manages any number of these services ("sources"), each connected on its own over SSH with an admin key (ML-KEM key exchange only); each service has to enable it in its setup.
 
 ## Building
 
@@ -14,7 +14,7 @@ A desktop program (Windows, Linux, macOS) for [ABMPT-MCP](https://github.com/Spa
 cargo build --release
 ```
 
-The executable is `target/release/abmpt-gui.exe`. See [Desktop GUI](docs/GUI.md) for enabling it on the service, the first connection and every page.
+The executable is `target/release/abmpt-gui.exe`. See [Desktop GUI](docs/GUI.md) for enabling it on the services, the first connection and every page.
 
 ## Docs
 
