@@ -1,6 +1,6 @@
 # 桌面 GUI（abmpt-gui）
 
-> 最後修改：2026-12-17 ｜ 基於 commit：`e8561e2`
+> 最後修改：2026-12-17 ｜ 基於 commit：`afb1cad`
 
 [English](../GUI.md) ｜ 繁體中文
 

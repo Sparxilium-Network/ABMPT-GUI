@@ -29,3 +29,9 @@
 - TestDummy 類型當時只能存設定、不能連線（之後在 feat/testdummy-source 實作連線，見 testdummy-source.md）。
 - 驗證：單元測試 26 項通過、clippy（含 capture）無警告。本機跑兩個 ABMPT 服務（127.0.0.1:3399、:3398，暫時金鑰），capture 截圖確認：兩個來源同時連線、無法連線的來源顯示原因、TestDummy 顯示「尚未支援」、隱藏的來源不列出、收合、加密金鑰跳出密語視窗。
 - 未驗證：手動輸入密語後連線、勾選／取消顯示、有實例（含代理樹）時的列表、跨來源建立實例。
+
+## 改用 SHA-256 物件格式（2026-12-17）
+- GitHub 上的 ABMPT-GUI repo 建立時是 SHA-256 格式（內有一個 Initial commit，只放 LICENSE），本機是 SHA-1，無法 fetch／push。使用者選擇把本機轉成 SHA-256。
+- 做法：`git fast-export --all` 匯出，把唯一的根 commit 接到遠端的 Initial commit 後面，再 `git fast-import` 到 `--object-format=sha256` 的新 repo；所有 commit 的作者、時間、訊息與檔案內容逐一比對一致，只有早期 commit 多了遠端那份 LICENSE（與本機 LICENSE 文字相同，只差換行與空白）。push 會是快轉，不需要 force。
+- 所有 commit hash 都變了；文件標頭的「Base commit」已換成新 hash。舊 hash 對照：a1d2124→ee791f4、e8561e2→afb1cad、adb0747→9b85a80、faf1b22→d5c494a、073d8d9→782f952。其他 repo（ABMPT-MCP、TestDummy）筆記裡提到本 repo 的舊 hash 時，以這份對照為準。
+- 轉換前的 SHA-1 repo 完整備份在本機，留給使用者確認後刪除。

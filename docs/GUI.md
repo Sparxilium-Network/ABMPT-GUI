@@ -1,6 +1,6 @@
 # Desktop GUI (abmpt-gui)
 
-> Last modified: 2026-12-17 | Base commit: `e8561e2`
+> Last modified: 2026-12-17 | Base commit: `afb1cad`
 
 English | [繁體中文](zh-tw/GUI.md)
 

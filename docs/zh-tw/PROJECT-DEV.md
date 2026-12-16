@@ -1,6 +1,6 @@
 # 開發說明
 
-> 最後修改：2026-12-17 ｜ 基於 commit：`e8561e2`
+> 最後修改：2026-12-17 ｜ 基於 commit：`afb1cad`
 
 [English](../PROJECT-DEV.md) ｜ 繁體中文
 

@@ -1,6 +1,6 @@
 # Assets
 
-> Last modified: 2026-12-17 | Base commit: `a1d2124`
+> Last modified: 2026-12-17 | Base commit: `ee791f4`
 
 English | [繁體中文](README.zh-TW.md)
 

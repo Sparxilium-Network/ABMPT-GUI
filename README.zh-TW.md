@@ -2,7 +2,7 @@
 
 <h1 align="center">ABMPT-GUI</h1>
 
-> 最後修改：2026-12-17 ｜ 基於 commit：`adb0747`
+> 最後修改：2026-12-17 ｜ 基於 commit：`9b85a80`
 
 <p align="center"><a href="README.md">English</a> | 繁體中文</p>
 

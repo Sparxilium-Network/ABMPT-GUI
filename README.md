@@ -2,7 +2,7 @@
 
 <h1 align="center">ABMPT-GUI</h1>
 
-> Last modified: 2026-12-17 | Base commit: `adb0747`
+> Last modified: 2026-12-17 | Base commit: `9b85a80`
 
 <p align="center">English | <a href="README.zh-TW.md">繁體中文</a></p>
 
