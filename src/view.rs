@@ -152,16 +152,6 @@ pub fn bot_color(state: &str) -> Color {
     }
 }
 
-/// A TestDummy account alias: 1–32 chars of `a-z 0-9 _ -`, starting with a letter or digit
-/// (the service checks it too; this only explains it before asking).
-pub fn alias_ok(alias: &str) -> bool {
-    let b = alias.as_bytes();
-    !b.is_empty()
-        && b.len() <= 32
-        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
-        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
-}
-
 /// A sign-in link the GUI may open in the browser: https on a Microsoft host only, since the URL
 /// comes from the service. Hosts: microsoft.com, live.com, microsoftonline.com and their subdomains.
 pub fn link_ok(url: &str) -> bool {
@@ -186,38 +176,50 @@ fn account_color(status: &str) -> Color {
     }
 }
 
-/// `account-list` of the admin channel: one row per account, with the sign-in code while pending.
+/// `account-list` of the admin channel: the accounts, then the sign-ins still waiting or failed.
 pub fn account_rows(v: &Value) -> Vec<AccountRow> {
-    let Some(list) = v["accounts"].as_array() else { return Vec::new() };
-    list.iter()
-        .map(|a| {
-            let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
-            let status = s("status");
-            let status_text = match status.as_str() {
+    let s = |a: &Value, k: &str| a[k].as_str().unwrap_or("").to_string();
+    let mut rows = Vec::new();
+    for a in v["accounts"].as_array().into_iter().flatten() {
+        let status = s(a, "status");
+        let used: Vec<&str> = a["usedBy"].as_array().map(|u| u.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        rows.push(AccountRow {
+            key: s(a, "uuid").into(),
+            name: s(a, "name").into(),
+            uuid: s(a, "uuid").into(),
+            status_text: match status.as_str() {
                 "ok" => tr("account.status_ok"),
-                "pending" => tr("account.status_pending"),
-                "failed" => tr("account.status_failed"),
                 "needs-login" => tr("account.status_needs_login"),
                 other => other,
-            };
-            let used: Vec<&str> = a["usedBy"].as_array().map(|u| u.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-            let login = &a["login"];
-            let has_login = status == "pending" && login["userCode"].is_string();
-            AccountRow {
-                alias: s("alias").into(),
-                status_text: status_text.into(),
-                status_color: account_color(&status),
-                name: s("name").into(),
-                used_by: used.join(", ").into(),
-                error: s("error").into(),
-                can_login: status == "failed" || status == "needs-login",
-                code: if has_login { login["userCode"].as_str().unwrap_or("").into() } else { "".into() },
-                link: if has_login { login["link"].as_str().or(login["verificationUri"].as_str()).unwrap_or("").into() } else { "".into() },
-                expires: if has_login { fmt_iso(&login["expiresAt"]).into() } else { "".into() },
-                pending: status == "pending",
             }
-        })
-        .collect()
+            .into(),
+            status_color: account_color(&status),
+            used_by: used.join(", ").into(),
+            error: s(a, "error").into(),
+            needs_login: status == "needs-login",
+            ..Default::default()
+        });
+    }
+    for g in v["signIns"].as_array().into_iter().flatten() {
+        let status = s(g, "status");
+        let login = &g["login"];
+        let pending = status == "pending";
+        let has_code = pending && login["userCode"].is_string();
+        rows.push(AccountRow {
+            key: s(g, "id").into(),
+            name: tr(if pending { "account.signin_pending" } else { "account.signin_failed" }).into(),
+            status_text: tr(if pending { "account.status_pending" } else { "account.status_failed" }).into(),
+            status_color: account_color(&status),
+            error: s(g, "error").into(),
+            sign_in: true,
+            pending,
+            code: if has_code { s(login, "userCode").into() } else { "".into() },
+            link: if has_code { login["link"].as_str().or(login["verificationUri"].as_str()).unwrap_or("").into() } else { "".into() },
+            expires: if has_code { fmt_iso(&login["expiresAt"]).into() } else { "".into() },
+            ..Default::default()
+        });
+    }
+    rows
 }
 
 /// Bots under a TestDummy source: name, state and the server it joined.
@@ -1017,8 +1019,6 @@ mod tests {
 
     #[test]
     fn accounts() {
-        assert!(alias_ok("alice") && alias_ok("0_a-b") && alias_ok(&"a".repeat(32)));
-        assert!(!alias_ok("") && !alias_ok("Alice") && !alias_ok("_a") && !alias_ok("a b") && !alias_ok(&"a".repeat(33)));
         assert!(link_ok("https://www.microsoft.com/link?otc=ABCD1234"));
         assert!(link_ok("https://login.live.com/oauth20_remoteconnect.srf"));
         assert!(link_ok("https://microsoft.com/devicelogin"));
@@ -1033,21 +1033,30 @@ mod tests {
         ] {
             assert!(!link_ok(bad), "{bad}");
         }
-        let v = serde_json::json!({"accounts": [
-            {"alias": "alice", "status": "pending", "usedBy": [], "login": {"alias": "alice", "userCode": "ABCD1234",
-             "verificationUri": "https://www.microsoft.com/link", "link": "https://www.microsoft.com/link?otc=ABCD1234",
-             "expiresAt": "2026-12-17T10:15:00.000Z"}},
-            {"alias": "bob", "status": "needs-login", "name": "Bob", "usedBy": ["Bob", "x"], "error": "expired"},
-            {"alias": "carol", "status": "ok", "name": "Carol", "usedBy": []}
-        ]});
+        let v = serde_json::json!({
+            "accounts": [
+                {"name": "Bob", "uuid": "0b0b", "status": "needs-login", "usedBy": ["Bob", "x"], "error": "expired"},
+                {"name": "Carol", "uuid": "ca01", "status": "ok", "usedBy": []}
+            ],
+            "signIns": [
+                {"id": "signin-1", "status": "pending", "login": {"id": "signin-1", "userCode": "ABCD1234",
+                 "verificationUri": "https://www.microsoft.com/link", "link": "https://www.microsoft.com/link?otc=ABCD1234",
+                 "expiresAt": "2026-12-17T10:15:00.000Z"}},
+                {"id": "signin-2", "status": "failed", "error": "declined"}
+            ]
+        });
         let r = account_rows(&v);
-        assert_eq!(r.len(), 3);
-        assert!(r[0].pending && !r[0].can_login);
-        assert_eq!((r[0].code.as_str(), r[0].link.as_str()), ("ABCD1234", "https://www.microsoft.com/link?otc=ABCD1234"));
-        assert_eq!(r[0].expires.as_str(), "2026-12-17 10:15:00 UTC");
-        assert!(r[1].can_login && r[1].code.is_empty());
-        assert_eq!((r[1].used_by.as_str(), r[1].error.as_str()), ("Bob, x", "expired"));
-        assert!(!r[2].can_login && !r[2].pending);
+        assert_eq!(r.len(), 4);
+        assert_eq!((r[0].key.as_str(), r[0].name.as_str()), ("0b0b", "Bob"));
+        assert!(r[0].needs_login && !r[0].sign_in);
+        assert_eq!((r[0].used_by.as_str(), r[0].error.as_str()), ("Bob, x", "expired"));
+        assert!(!r[1].needs_login);
+        assert!(r[2].sign_in && r[2].pending);
+        assert_eq!((r[2].key.as_str(), r[2].code.as_str()), ("signin-1", "ABCD1234"));
+        assert_eq!(r[2].link.as_str(), "https://www.microsoft.com/link?otc=ABCD1234");
+        assert_eq!(r[2].expires.as_str(), "2026-12-17 10:15:00 UTC");
+        assert!(r[3].sign_in && !r[3].pending && r[3].code.is_empty());
+        assert_eq!(r[3].error.as_str(), "declined");
         assert!(account_rows(&serde_json::json!({})).is_empty());
     }
 }

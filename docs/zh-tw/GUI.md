@@ -109,13 +109,13 @@ CPU、記憶體、TPS 與主機資訊來自服務的 `instance_stats` 工具。
 
 #### 帳號池（TestDummy）
 
-TestDummy 啟動時有設定帳號池（`--accounts-dir` 或 `TESTDUMMY_ACCOUNTS_DIR`）時，這個分頁列出 bot 可以用來進伺服器的 Microsoft 帳號：別名、狀態（可用、等待登入、登入失敗、需重新登入）、Minecraft 名稱與使用中的 bot。沒有啟用帳號池的服務會在這裡說明。一個帳號同時只給一個 bot 使用。
+TestDummy 啟動時有設定帳號池（`--accounts-dir` 或 `TESTDUMMY_ACCOUNTS_DIR`）時，這個分頁列出 bot 可以用來進伺服器的 Microsoft 帳號：Minecraft 名稱、狀態（可用、需重新登入）、UUID 與使用中的 bot，下面再列出等待中或失敗的登入。沒有啟用帳號池的服務會在這裡說明。帳號沒有別名，AI 用遊戲名稱或 UUID 指定。一個帳號同時只給一個 bot 使用。
 
-- **新增並登入**：輸入別名（1–32 個 `a-z`、`0-9`、`_`、`-`，以英數開頭）。服務向 Microsoft 要一組裝置代碼（`account-add`），頁面顯示代碼、「複製代碼」與「在瀏覽器開啟」。連結已帶入代碼，在那裡用要給 bot 的 Microsoft 帳號登入，要在顯示的時間前完成（約 15 分鐘）。等待期間頁面每 3 秒讀一次 `account-list` 並顯示結果。密碼只在 Microsoft 的頁面輸入，GUI 和 TestDummy 都看不到。最多同時 3 個登入在等待。
-- **重新登入**：給登入失敗或登入已失效的帳號（`account-login`）；新的登入成功前保留舊的。
-- **移除…**／**取消登入…**：要再按一次確認（`account-remove`）。會刪除帳號與它的登入資料，或取消等待中的登入；**使用這個帳號的 bot 也會一起移除**，確認訊息會列出它們。
+- **新增帳號（登入）**：服務向 Microsoft 要一組裝置代碼（`account-add`），頁面顯示代碼、「複製代碼」與「在瀏覽器開啟」。連結已帶入代碼，在那裡用要給 bot 的 Microsoft 帳號登入，要在顯示的時間前完成（約 15 分鐘）。登入哪個帳號就加入哪個；已在帳號池的帳號會換上新的登入。等待期間頁面每 3 秒讀一次 `account-list` 並顯示結果。密碼只在 Microsoft 的頁面輸入，GUI 和 TestDummy 都看不到。最多同時 3 個登入在等待。
+- **重新登入**：給登入已失效的帳號，走同一個登入流程；新的登入成功前保留舊的。
+- **移除…**：要再按一次確認（`account-remove`，帶 UUID）。會刪除帳號與它的登入資料；**使用這個帳號的 bot 也會一起移除**，確認訊息會列出它們。**取消登入…**（同樣要確認）停止等待中的登入；**清除**刪掉失敗的登入紀錄。
 - 「在瀏覽器開啟」只開 Microsoft 網域（microsoft.com、live.com、microsoftonline.com）的 https 連結，GUI 直接啟動預設瀏覽器，不經過 shell。
-- bot 的詳細資料會顯示它使用的帳號。
+- bot 的詳細資料會顯示它使用的帳號 UUID。
 
 #### 核心 jar
 

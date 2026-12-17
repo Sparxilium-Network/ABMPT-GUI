@@ -7,7 +7,7 @@
 //! confirmation, and removes it when ABMPT_GUI_CAPTURE_BOT_REMOVE=1.
 //! ABMPT_GUI_CAPTURE_ACCOUNTS=<TestDummy source id> saves that source's account pool, the remove
 //! confirmation and a made-up pending sign-in (layout only: no code is asked from Microsoft);
-//! ABMPT_GUI_CAPTURE_ACCOUNT_REMOVE=<alias> then removes that account through the page.
+//! ABMPT_GUI_CAPTURE_ACCOUNT_REMOVE=<Minecraft name> then removes that account through the page.
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 
@@ -181,22 +181,28 @@ fn account_steps(id: String) -> Vec<Step> {
         // The last account, which the seeded pools give bots.
         let n = sw.get_accounts().row_count();
         if let Some(a) = n.checked_sub(1).and_then(|i| sw.get_accounts().row_data(i)) {
-            sw.set_account_remove_pending(a.alias);
+            sw.set_account_remove_pending(a.key);
         }
     }));
     v.push(Step::SaveSettings("settings-account-remove-confirm.png"));
     v.push(run(|_, sw| sw.set_account_remove_pending("".into())));
-    if let Ok(alias) = std::env::var("ABMPT_GUI_CAPTURE_ACCOUNT_REMOVE") {
-        v.push(run(move |_, sw| sw.invoke_remove_account(alias.clone().into())));
+    if let Ok(name) = std::env::var("ABMPT_GUI_CAPTURE_ACCOUNT_REMOVE") {
+        v.push(run(move |_, sw| {
+            if let Some(a) = sw.get_accounts().iter().find(|a| a.name == name.as_str()) {
+                sw.invoke_remove_account(a.key, a.name);
+            }
+        }));
         v.push(Step::Wait);
         v.push(Step::SaveSettings("settings-account-removed.png"));
     }
     // A made-up pending row, to see the code box without asking Microsoft for a code.
     v.push(run(|_, sw| {
         let mut rows: Vec<crate::AccountRow> = sw.get_accounts().iter().collect();
-        let sample = serde_json::json!({"accounts": [{"alias": "sample", "status": "pending", "usedBy": [],
-            "login": {"userCode": "ABCD-1234", "link": "https://www.microsoft.com/link?otc=ABCD-1234",
-                      "expiresAt": "2026-12-17T10:15:00.000Z"}}]});
+        let sample = serde_json::json!({"signIns": [
+            {"id": "signin-sample", "status": "pending",
+             "login": {"userCode": "ABCD-1234", "link": "https://www.microsoft.com/link?otc=ABCD-1234",
+                       "expiresAt": "2026-12-17T10:15:00.000Z"}},
+            {"id": "signin-failed", "status": "failed", "error": "The sign-in code expired."}]});
         rows.extend(crate::view::account_rows(&sample));
         sw.set_accounts(crate::model(rows));
     }));

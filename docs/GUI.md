@@ -109,13 +109,13 @@ For the source chosen on the left, once connected, you can list, create and revo
 
 #### Account pool (TestDummy)
 
-For a TestDummy source started with an account pool (`--accounts-dir` or `TESTDUMMY_ACCOUNTS_DIR`), this tab lists the Microsoft accounts bots can join servers with: alias, status (ready, signing in, failed, sign in again), Minecraft name and the bots using it. A service without a pool says so here. One bot uses an account at a time.
+For a TestDummy source started with an account pool (`--accounts-dir` or `TESTDUMMY_ACCOUNTS_DIR`), this tab lists the Microsoft accounts bots can join servers with: Minecraft name, status (ready, sign in again), UUID and the bots using it, then the sign-ins still waiting or failed. A service without a pool says so here. Accounts have no alias: AI clients pick one by in-game name or UUID. One bot uses an account at a time.
 
-- **Add and sign in**: enter an alias (1–32 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit). The service asks Microsoft for a device code (`account-add`); the page shows the code, a "Copy code" button and "Open in browser". The link already holds the code; sign in there with the Microsoft account the bot should use, before the time shown (about 15 minutes). The page reads `account-list` every 3 seconds while a sign-in waits and shows the result. The password is typed only on Microsoft's page: neither the GUI nor TestDummy sees it. At most 3 sign-ins can wait at once.
-- **Sign in again**: for an account whose sign-in failed or no longer works (`account-login`); its old sign-in is kept until the new one succeeds.
-- **Remove…** / **Cancel sign-in…**: needs a second press to confirm (`account-remove`). It deletes the account and its saved sign-in, or cancels the waiting sign-in; **bots using the account are removed too**, and the confirmation names them.
+- **Add account (sign in)**: the service asks Microsoft for a device code (`account-add`); the page shows the code, a "Copy code" button and "Open in browser". The link already holds the code; sign in there with the Microsoft account the bot should use, before the time shown (about 15 minutes). Whichever account signs in is added; one already in the pool gets a fresh sign-in. The page reads `account-list` every 3 seconds while a sign-in waits and shows the result. The password is typed only on Microsoft's page: neither the GUI nor TestDummy sees it. At most 3 sign-ins can wait at once.
+- **Sign in again**: for an account whose saved sign-in stopped working; it starts the same sign-in, and the old sign-in is kept until the new one succeeds.
+- **Remove…**: needs a second press to confirm (`account-remove` with the UUID). It deletes the account and its saved sign-in; **bots using the account are removed too**, and the confirmation names them. **Cancel sign-in…** (also confirmed) stops a waiting sign-in; **Clear** drops a failed one.
 - "Open in browser" only opens https links on Microsoft's hosts (microsoft.com, live.com, microsoftonline.com); the GUI starts the default browser directly, without a shell.
-- A bot's details show the account it uses.
+- A bot's details show the UUID of the account it uses.
 
 #### Core jars
 

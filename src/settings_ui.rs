@@ -546,23 +546,13 @@ pub fn init(ctx: &Ctx, ui: &AppWindow, s: &Settings) {
     sw.on_refresh_accounts(move || {
         let _ = t.send(Cmd::AccountList);
     });
-    let (t, w) = (ctx.tx.clone(), ui.as_weak());
-    sw.on_add_account(move |alias| {
-        let alias = alias.trim().to_string();
-        if !alias.is_empty() {
-            let _ = t.send(Cmd::AccountAdd(alias));
-            if let Some(ui) = w.upgrade() {
-                ui.global::<SettingsState>().set_new_alias("".into());
-            }
-        }
+    let t = ctx.tx.clone();
+    sw.on_add_account(move || {
+        let _ = t.send(Cmd::AccountAdd);
     });
     let t = ctx.tx.clone();
-    sw.on_login_account(move |alias| {
-        let _ = t.send(Cmd::AccountLogin(alias.to_string()));
-    });
-    let t = ctx.tx.clone();
-    sw.on_remove_account(move |alias| {
-        let _ = t.send(Cmd::AccountRemove(alias.to_string()));
+    sw.on_remove_account(move |key, name| {
+        let _ = t.send(Cmd::AccountRemove(key.to_string(), name.to_string()));
     });
     let t = ctx.tx.clone();
     sw.on_open_link(move |url| {

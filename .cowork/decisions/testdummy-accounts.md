@@ -26,4 +26,10 @@ TestDummy 加了 Microsoft 帳號池（它的 `docs/ADMIN-SSH.md`「Account pool
   - 沒設定帳號池：顯示啟用說明，不顯示「帳號池是空的」；
   - 有帳號池：列出 alice、bob（可用、Minecraft 名稱）、移除確認、移除 bob 後服務的 `accounts.json` 只剩 alice；
   - 等待登入的代碼框用 capture 塞的假資料看版面。
-- 沒有實測：真的 Microsoft 登入、重新登入、使用中的 bot 欄位與連帶移除（建立綁帳號的 bot 會向 Microsoft 要代碼）。要使用者自己登入一次確認。
+- 沒有實測（第一版時）：真的 Microsoft 登入、重新登入、使用中的 bot 欄位與連帶移除（建立綁帳號的 bot 會向 Microsoft 要代碼）。要使用者自己登入一次確認。
+
+## 拿掉別名（2026-12-17 追加）
+- TestDummy 依使用者決定拿掉別名（它的 commit 1cee5a9）：帳號以遊戲名稱／UUID 識別；`account-login` 移除，`account-add {}` 不帶參數，登入哪個帳號就加入或更新哪個；`account-list` 改為 `{ accounts, signIns }`，`signIns` 是等待中或失敗的登入（id 為 `signin-…`）；`account-remove { account }` 收名稱、UUID 或登入 id；`bot-list` 的 `account` 改為 UUID。
+- GUI 跟著改：拿掉別名輸入，按鈕改「新增帳號（登入）」；表格欄位為名稱、狀態、UUID、使用中的 bot；登入紀錄列在帳號後面，等待中的可「取消登入…」（要確認），失敗的「清除」（不確認，只是紀錄）；「重新登入」就是再呼叫一次 `account-add`。
+- 移除一律送 UUID 或登入 id（不送名稱，避免大小寫或改名造成誤刪），成功訊息用翻譯文字帶顯示名稱，不直接顯示服務的英文回覆。
+- 驗證：本機新版 TestDummy（新格式假帳號），列表、移除確認、移除 Bob_MC 後服務的 `accounts.json` 只剩 Alice_MC；等待／失敗登入用 capture 假資料看版面。真的 Microsoft 登入仍待使用者操作。

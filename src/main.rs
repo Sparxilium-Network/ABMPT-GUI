@@ -98,9 +98,10 @@ pub enum Cmd {
     TokenRevoke(String),
     /// The account pool of the settings page's TestDummy source.
     AccountList,
-    AccountAdd(String),
-    AccountLogin(String),
-    AccountRemove(String),
+    /// Start a sign-in; it adds the account, or signs an existing one in again.
+    AccountAdd,
+    /// An account's UUID or a sign-in id (cancel or clear it), and the name shown for it.
+    AccountRemove(String, String),
     /// Upload a jar and deploy it to the instance (never restarts).
     PluginUpload(String, PathBuf),
     /// instance, "remove" | "rollback", plugin
@@ -140,8 +141,8 @@ enum Event {
     TokenCreated(String, String, Result<Value, String>),
     TokenRevoked(String, String, Result<String, String>),
     Accounts(String, Result<Value, String>),
-    /// Source, alias, the device code (`account-add` / `account-login`).
-    AccountStarted(String, String, Result<Value, String>),
+    /// Source, the device code of `account-add`.
+    AccountStarted(String, Result<Value, String>),
     AccountRemoved(String, String, Result<String, String>),
     PluginDone(Result<String, String>),
     /// instance, folder, file_list reply
@@ -921,28 +922,24 @@ fn handle_cmd(st: &mut State, cmd: Cmd, ev: &mpsc::UnboundedSender<Event>) {
         Cmd::Repaint => {}
         Cmd::TokenList => list_tokens(st, ev),
         Cmd::AccountList => list_accounts(st, ev),
-        Cmd::AccountAdd(alias) | Cmd::AccountLogin(alias) if !view::alias_ok(&alias) => {
-            account_message(st, trf("account.invalid_alias", &[("alias", &alias)]), true);
-        }
-        Cmd::AccountAdd(ref alias) | Cmd::AccountLogin(ref alias) => {
-            let Some(h) = st.handle_of(&st.admin) else { return };
-            let tool = if matches!(cmd, Cmd::AccountAdd(_)) { "account-add" } else { "account-login" };
-            let (src, alias) = (st.admin.clone(), alias.clone());
-            st.accounts.busy = true;
-            let ev = ev.clone();
-            tokio::spawn(async move {
-                let r = h.call_json(tool, json!({"alias": alias})).await;
-                let _ = ev.send(Event::AccountStarted(src, alias, r));
-            });
-        }
-        Cmd::AccountRemove(alias) => {
+        Cmd::AccountAdd => {
             let Some(h) = st.handle_of(&st.admin) else { return };
             let src = st.admin.clone();
             st.accounts.busy = true;
             let ev = ev.clone();
             tokio::spawn(async move {
-                let r = h.call("account-remove", json!({"alias": alias})).await;
-                let _ = ev.send(Event::AccountRemoved(src, alias, r));
+                let r = h.call_json("account-add", json!({})).await;
+                let _ = ev.send(Event::AccountStarted(src, r));
+            });
+        }
+        Cmd::AccountRemove(key, name) => {
+            let Some(h) = st.handle_of(&st.admin) else { return };
+            let src = st.admin.clone();
+            st.accounts.busy = true;
+            let ev = ev.clone();
+            tokio::spawn(async move {
+                let r = h.call("account-remove", json!({"account": key})).await;
+                let _ = ev.send(Event::AccountRemoved(src, name, r));
             });
         }
         Cmd::TokenCreate(name) => {
@@ -1265,21 +1262,21 @@ fn handle_event(st: &mut State, ev: Event, tx: &mpsc::UnboundedSender<Event>) {
             st.accounts.busy = false;
             apply_accounts(st, r);
         }
-        Event::AccountStarted(_, alias, r) => {
+        Event::AccountStarted(_, r) => {
             st.accounts.busy = false;
             match r {
                 Ok(_) => {
-                    account_message(st, trf("account.started", &[("alias", &alias)]), false);
+                    account_message(st, tr("account.started").into(), false);
                     st.accounts.watch = true;
                 }
                 Err(e) => account_message(st, account_error("account.start_failed", &e), true),
             }
             list_accounts(st, tx);
         }
-        Event::AccountRemoved(_, alias, r) => {
+        Event::AccountRemoved(_, name, r) => {
             st.accounts.busy = false;
             match r {
-                Ok(_) => account_message(st, trf("account.removed", &[("alias", &alias)]), false),
+                Ok(_) => account_message(st, trf("account.removed", &[("name", &name)]), false),
                 Err(e) => account_message(st, account_error("account.remove_failed", &e), true),
             }
             list_accounts(st, tx);

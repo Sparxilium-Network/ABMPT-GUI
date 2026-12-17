@@ -21,18 +21,21 @@ export struct TokenRow {
     created: string,
 }
 
-// An account of a TestDummy source's account pool.
+// A row of a TestDummy source's account pool: an account, or a sign-in still waiting or failed.
 export struct AccountRow {
-    alias: string,
+    // what account-remove takes: the account's UUID or the sign-in id
+    key: string,
+    // Minecraft name, or "Signing in…" / "Sign-in failed"
+    name: string,
+    uuid: string,
     status-text: string,
     status-color: color,
-    // Minecraft name, once signed in
-    name: string,
     // bots using it, comma separated
     used-by: string,
     error: string,
-    // failed or needs-login: offer to sign in again
-    can-login: bool,
+    // the saved sign-in stopped working: offer to sign in again
+    needs-login: bool,
+    sign-in: bool,
     pending: bool,
     // while pending: the device code, the link to open and when the code expires
     code: string,
@@ -170,12 +173,13 @@ export global SettingsState {
     in property <string> account-message;
     in property <bool> account-message-error;
     in property <bool> account-busy;
-    in-out property <string> new-alias;
+    // key of the row asking to confirm its removal
     in-out property <string> account-remove-pending;
     callback refresh-accounts();
-    callback add-account(string);
-    callback login-account(string);
-    callback remove-account(string);
+    // a sign-in adds the account, or signs an account already in the pool in again
+    callback add-account();
+    // key, name shown
+    callback remove-account(string, string);
     // open a sign-in link in the browser (Microsoft hosts only)
     callback open-link(string);
 
@@ -697,32 +701,25 @@ export component SettingsPage inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: 8px;
-                    LineEdit {
-                        text <=> SettingsState.new-alias;
-                        placeholder-text: T.get("account.alias_hint");
-                        enabled: root.connected && !SettingsState.account-busy;
-                        accepted => {
-                            if (self.text != "") { SettingsState.add-account(self.text); }
-                        }
-                    }
                     Button {
                         text: T.get("account.add");
                         primary: true;
-                        enabled: root.connected && !SettingsState.account-busy && SettingsState.new-alias != "";
-                        clicked => { SettingsState.add-account(SettingsState.new-alias); }
+                        enabled: root.connected && !SettingsState.account-busy;
+                        clicked => { SettingsState.add-account(); }
                     }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: T.get("account.col_alias"); width: 140px; font-weight: 700; }
-                    Text { text: T.get("account.col_status"); width: 90px; font-weight: 700; }
-                    Text { text: T.get("account.col_name"); width: 140px; font-weight: 700; }
-                    Text { text: T.get("account.col_used_by"); font-weight: 700; horizontal-stretch: 1; }
+                    Rectangle { horizontal-stretch: 1; }
                     Button {
                         text: T.get("common.refresh");
                         enabled: root.connected && !SettingsState.account-busy;
                         clicked => { SettingsState.refresh-accounts(); }
                     }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: T.get("account.col_name"); width: 150px; font-weight: 700; }
+                    Text { text: T.get("account.col_status"); width: 90px; font-weight: 700; }
+                    Text { text: T.get("account.col_uuid"); width: 270px; font-weight: 700; }
+                    Text { text: T.get("account.col_used_by"); font-weight: 700; horizontal-stretch: 1; }
                 }
                 if root.connected && SettingsState.accounts.length == 0 && !SettingsState.account-message-error: Text {
                     text: T.get("account.empty");
@@ -734,43 +731,59 @@ export component SettingsPage inherits Rectangle {
                     padding-bottom: 3px;
                     HorizontalLayout {
                         spacing: 8px;
-                        Text { text: a.alias; width: 140px; vertical-alignment: center; overflow: elide; }
+                        Text { text: a.name; width: 150px; vertical-alignment: center; overflow: elide; color: a.sign-in ? Theme.muted : Palette.foreground; }
                         Text { text: a.status-text; width: 90px; color: a.status-color; vertical-alignment: center; overflow: elide; }
-                        Text { text: a.name; width: 140px; vertical-alignment: center; overflow: elide; }
-                        if SettingsState.account-remove-pending != a.alias: Text {
+                        if SettingsState.account-remove-pending != a.key: Text {
+                            text: a.uuid;
+                            width: 270px;
+                            font-family: "Consolas";
+                            font-size: 12px;
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if SettingsState.account-remove-pending != a.key: Text {
                             text: a.used-by;
                             color: Theme.muted;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                             overflow: elide;
                         }
-                        if SettingsState.account-remove-pending != a.alias && a.can-login: Button {
+                        if SettingsState.account-remove-pending != a.key && a.needs-login: Button {
                             text: T.get("account.login");
                             enabled: root.connected && !SettingsState.account-busy;
-                            clicked => { SettingsState.login-account(a.alias); }
+                            clicked => { SettingsState.add-account(); }
                         }
-                        if SettingsState.account-remove-pending != a.alias: Button {
+                        // A failed sign-in is only a record: clear it at once.
+                        if SettingsState.account-remove-pending != a.key && a.sign-in && !a.pending: Button {
+                            text: T.get("account.clear");
+                            enabled: root.connected && !SettingsState.account-busy;
+                            clicked => { SettingsState.remove-account(a.key, a.name); }
+                        }
+                        if SettingsState.account-remove-pending != a.key && (!a.sign-in || a.pending): Button {
                             text: a.pending ? T.get("account.cancel_ask") : T.get("account.remove_ask");
                             enabled: root.connected && !SettingsState.account-busy;
-                            clicked => { SettingsState.account-remove-pending = a.alias; }
+                            clicked => { SettingsState.account-remove-pending = a.key; }
                         }
-                        if SettingsState.account-remove-pending == a.alias: Text {
-                            text: a.used-by == "" ? T.get("account.remove_warning") : T.format("account.remove_warning_bots", ["bots", a.used-by]);
+                        if SettingsState.account-remove-pending == a.key: Text {
+                            text: a.pending ? T.get("account.cancel_warning")
+                                : a.used-by == "" ? T.get("account.remove_warning")
+                                : T.format("account.remove_warning_bots", ["bots", a.used-by]);
                             color: Theme.error;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                             wrap: word-wrap;
                         }
-                        if SettingsState.account-remove-pending == a.alias: Button {
+                        if SettingsState.account-remove-pending == a.key: Button {
                             text: T.get("common.cancel");
                             clicked => { SettingsState.account-remove-pending = ""; }
                         }
-                        if SettingsState.account-remove-pending == a.alias: Button {
-                            text: T.get("account.remove");
+                        if SettingsState.account-remove-pending == a.key: Button {
+                            text: a.pending ? T.get("account.cancel") : T.get("account.remove");
                             primary: true;
                             enabled: !SettingsState.account-busy;
                             clicked => {
-                                SettingsState.remove-account(a.alias);
+                                SettingsState.remove-account(a.key, a.name);
                                 SettingsState.account-remove-pending = "";
                             }
                         }
@@ -790,7 +803,7 @@ export component SettingsPage inherits Rectangle {
                             padding: 10px;
                             spacing: 6px;
                             Text {
-                                text: T.format("account.code_title", ["alias", a.alias]);
+                                text: T.get("account.code_title");
                                 font-weight: 700;
                                 wrap: word-wrap;
                             }
@@ -817,7 +830,7 @@ export component SettingsPage inherits Rectangle {
                                 }
                                 Rectangle { horizontal-stretch: 1; }
                             }
-                            link-text := LineEdit {
+                            LineEdit {
                                 text: a.link;
                                 read-only: true;
                                 font-size: 12px;
