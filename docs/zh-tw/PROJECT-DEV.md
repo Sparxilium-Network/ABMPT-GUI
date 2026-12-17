@@ -1,6 +1,6 @@
 # 開發說明
 
-> 最後修改：2026-12-17 ｜ 基於 commit：`b0c2458`
+> 最後修改：2026-12-17 ｜ 基於 commit：`f295216`
 
 [English](../PROJECT-DEV.md) ｜ 繁體中文
 
@@ -24,7 +24,7 @@
 - 設定檔：`~/.config/abmpt-gui/config.json`（`ABMPT_GUI_CONFIG` 可覆寫），不含任何秘密：私鑰只存路徑，密語不存。
 - 插件與設定檔：上傳後呼叫 `plugin_deploy`（`restart=false`），移除與退回也不重啟。設定檔分頁用 `file_list`（depth 5，只留可編輯的副檔名）、`file_read`、`file_write`；載入時去掉 `file_read` 加在最上面的 `# [abmpt]` 說明行（`view::strip_read_note`），編輯器內容只在載入新檔時由 Rust 寫入，避免輪詢蓋掉使用者正在打的字。
 - 實例管理：建立（`instance_create`）、重置世界（`world_reset`，`confirm=true`，不備份）、刪除（`instance_delete`）都用 `DialogFrame` 對話框，要輸入實例名稱才能按確定；核心 jar 頁用 `core_jar_list`／`core_jar_import`／`core_jar_delete`，「從 PaperMC 下載」用 `core_jar_versions`（第一次進入頁面才讀）與 `core_jar_download`；新增實例的 Java 下拉送出 `java`（自動時不送）。`server.properties` 分頁：`view::prop_rows` 依 `properties_get` 的 `settable[].type`（`boolean`、`one of: …`、`integer LO..HI`、其他）產生勾選框、下拉、輸入框；只送出改過的欄位（`properties_set`，`restart=false`），成功後重新讀取。下拉選單的值不在選項中時（未設定為空字串）會補進選項第一項，否則 Fluent ComboBox 會警告並清掉選取。ComboBox 只綁 `current-index`，名稱用 `model[index]` 取，同時綁 `current-value` 在開啟時也會出現同樣的警告。
-- 截圖：`cargo build --features capture` 後以 `ABMPT_GUI_CAPTURE=<資料夾>` 執行，會存下 ABMPT 與 ABMPT TestDummy 分頁及設定頁各頁的 PNG 後結束。另可加 `ABMPT_GUI_CAPTURE_SELECT=<實例>`（選取並截各分頁）、`_ACTION=restart|stop|start`、`_BOT=<bot>`（選取 TestDummy 的 bot，截它、移除確認視窗，以及這時的 ABMPT 分頁；加 `_BOT_REMOVE=1` 會真的移除）、`_TOKEN=<名稱>`（建立再撤銷）、`_PLUGIN=<jar 路徑>`（上傳兩次、退回、移除）、`_EDIT=<檔案路徑>`（開啟、修改、儲存）、`_ADMIN=<新實例名稱>`（建立、`server.properties` 存不合法值與合法值、重置世界、下載檔案與 `plugins` 資料夾、刪除；搭配 `_ADMIN_CORE=<核心 jar 名稱>`，可加 `_CORE=<jar 路徑>` 先在設定頁上傳該核心、`_DOWNLOAD=<資料夾>` 指定下載位置，兩者都會略過檔案對話框）。對執行中的服務做端對端測試：`ABMPT_E2E_HOST`、`ABMPT_E2E_PORT`、`ABMPT_E2E_KEY` 後執行 `cargo test -- --ignored live_service`。
+- 截圖：`cargo build --features capture` 後以 `ABMPT_GUI_CAPTURE=<資料夾>` 執行，會存下 ABMPT 與 ABMPT TestDummy 分頁及設定頁各頁的 PNG 後結束。另可加 `ABMPT_GUI_CAPTURE_SELECT=<實例>`（選取並截各分頁）、`_ACTION=restart|stop|start`、`_BOT=<bot>`（選取 TestDummy 的 bot，截它、移除確認視窗，以及這時的 ABMPT 分頁；加 `_BOT_REMOVE=1` 會真的移除）、`_TOKEN=<名稱>`（建立再撤銷）、`_ACCOUNTS=<TestDummy 來源 id>`（截它的帳號池、移除確認，以及一列只用來看版面的假「等待登入」；加 `_ACCOUNT_REMOVE=<別名>` 會真的移除該帳號）、`_PLUGIN=<jar 路徑>`（上傳兩次、退回、移除）、`_EDIT=<檔案路徑>`（開啟、修改、儲存）、`_ADMIN=<新實例名稱>`（建立、`server.properties` 存不合法值與合法值、重置世界、下載檔案與 `plugins` 資料夾、刪除；搭配 `_ADMIN_CORE=<核心 jar 名稱>`，可加 `_CORE=<jar 路徑>` 先在設定頁上傳該核心、`_DOWNLOAD=<資料夾>` 指定下載位置，兩者都會略過檔案對話框）。對執行中的服務做端對端測試：`ABMPT_E2E_HOST`、`ABMPT_E2E_PORT`、`ABMPT_E2E_KEY` 後執行 `cargo test -- --ignored live_service`。
 
 
 ## 開發

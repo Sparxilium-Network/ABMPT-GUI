@@ -4,7 +4,7 @@ use serde_json::Value;
 use slint::{Color, ModelRc, SharedString, VecModel};
 
 use crate::{
-    Chart, CoreJarRow, Fact, FileRow, Hist, InstRow, LogLine, PluginRow, PropRow,
+    AccountRow, Chart, CoreJarRow, Fact, FileRow, Hist, InstRow, LogLine, PluginRow, PropRow,
     i18n::{tr, trf},
 };
 
@@ -152,6 +152,74 @@ pub fn bot_color(state: &str) -> Color {
     }
 }
 
+/// A TestDummy account alias: 1–32 chars of `a-z 0-9 _ -`, starting with a letter or digit
+/// (the service checks it too; this only explains it before asking).
+pub fn alias_ok(alias: &str) -> bool {
+    let b = alias.as_bytes();
+    !b.is_empty()
+        && b.len() <= 32
+        && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
+}
+
+/// A sign-in link the GUI may open in the browser: https on a Microsoft host only, since the URL
+/// comes from the service. Hosts: microsoft.com, live.com, microsoftonline.com and their subdomains.
+pub fn link_ok(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = &rest[..end];
+    if host.is_empty() || host.contains(['@', ':', '\\']) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let host = host.to_ascii_lowercase();
+    ["microsoft.com", "live.com", "microsoftonline.com"]
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+fn account_color(status: &str) -> Color {
+    match status {
+        "ok" => Color::from_rgb_u8(0x3c, 0xb3, 0x71),
+        "pending" => Color::from_rgb_u8(0xe0, 0xa0, 0x20),
+        "failed" | "needs-login" => Color::from_rgb_u8(0xe0, 0x50, 0x50),
+        _ => Color::from_rgb_u8(0x90, 0x90, 0x90),
+    }
+}
+
+/// `account-list` of the admin channel: one row per account, with the sign-in code while pending.
+pub fn account_rows(v: &Value) -> Vec<AccountRow> {
+    let Some(list) = v["accounts"].as_array() else { return Vec::new() };
+    list.iter()
+        .map(|a| {
+            let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
+            let status = s("status");
+            let status_text = match status.as_str() {
+                "ok" => tr("account.status_ok"),
+                "pending" => tr("account.status_pending"),
+                "failed" => tr("account.status_failed"),
+                "needs-login" => tr("account.status_needs_login"),
+                other => other,
+            };
+            let used: Vec<&str> = a["usedBy"].as_array().map(|u| u.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let login = &a["login"];
+            let has_login = status == "pending" && login["userCode"].is_string();
+            AccountRow {
+                alias: s("alias").into(),
+                status_text: status_text.into(),
+                status_color: account_color(&status),
+                name: s("name").into(),
+                used_by: used.join(", ").into(),
+                error: s("error").into(),
+                can_login: status == "failed" || status == "needs-login",
+                code: if has_login { login["userCode"].as_str().unwrap_or("").into() } else { "".into() },
+                link: if has_login { login["link"].as_str().or(login["verificationUri"].as_str()).unwrap_or("").into() } else { "".into() },
+                expires: if has_login { fmt_iso(&login["expiresAt"]).into() } else { "".into() },
+                pending: status == "pending",
+            }
+        })
+        .collect()
+}
+
 /// Bots under a TestDummy source: name, state and the server it joined.
 pub fn bot_rows(list: &[Value]) -> Vec<InstRow> {
     list.iter()
@@ -197,6 +265,7 @@ pub fn bot_facts(b: &Value) -> Vec<Fact> {
     };
     let str_of = |k: &str| b[k].as_str().unwrap_or("").to_string();
     add("bot.fact_server", str_of("server"));
+    add("bot.fact_account", str_of("account"));
     add("bot.fact_version", str_of("version"));
     add("bot.fact_last_error", str_of("lastError"));
     add("bot.fact_disconnect", str_of("lastDisconnectReason"));
@@ -944,5 +1013,41 @@ mod tests {
                  [12:58:26 INFO]: Thread RCON Client /127.0.0.1 shutting down\n[12:58:27 INFO]: hello";
         assert_eq!(log_lines(t, true).len(), 1);
         assert_eq!(log_lines(t, false).len(), 3);
+    }
+
+    #[test]
+    fn accounts() {
+        assert!(alias_ok("alice") && alias_ok("0_a-b") && alias_ok(&"a".repeat(32)));
+        assert!(!alias_ok("") && !alias_ok("Alice") && !alias_ok("_a") && !alias_ok("a b") && !alias_ok(&"a".repeat(33)));
+        assert!(link_ok("https://www.microsoft.com/link?otc=ABCD1234"));
+        assert!(link_ok("https://login.live.com/oauth20_remoteconnect.srf"));
+        assert!(link_ok("https://microsoft.com/devicelogin"));
+        for bad in [
+            "http://www.microsoft.com/link",
+            "https://evilmicrosoft.com/link",
+            "https://microsoft.com.evil.example/link",
+            "https://user@microsoft.com/",
+            "https://microsoft.com:8443/",
+            "https://www.microsoft.com/link\nx",
+            "javascript:alert(1)",
+        ] {
+            assert!(!link_ok(bad), "{bad}");
+        }
+        let v = serde_json::json!({"accounts": [
+            {"alias": "alice", "status": "pending", "usedBy": [], "login": {"alias": "alice", "userCode": "ABCD1234",
+             "verificationUri": "https://www.microsoft.com/link", "link": "https://www.microsoft.com/link?otc=ABCD1234",
+             "expiresAt": "2026-12-17T10:15:00.000Z"}},
+            {"alias": "bob", "status": "needs-login", "name": "Bob", "usedBy": ["Bob", "x"], "error": "expired"},
+            {"alias": "carol", "status": "ok", "name": "Carol", "usedBy": []}
+        ]});
+        let r = account_rows(&v);
+        assert_eq!(r.len(), 3);
+        assert!(r[0].pending && !r[0].can_login);
+        assert_eq!((r[0].code.as_str(), r[0].link.as_str()), ("ABCD1234", "https://www.microsoft.com/link?otc=ABCD1234"));
+        assert_eq!(r[0].expires.as_str(), "2026-12-17 10:15:00 UTC");
+        assert!(r[1].can_login && r[1].code.is_empty());
+        assert_eq!((r[1].used_by.as_str(), r[1].error.as_str()), ("Bob, x", "expired"));
+        assert!(!r[2].can_login && !r[2].pending);
+        assert!(account_rows(&serde_json::json!({})).is_empty());
     }
 }

@@ -5,6 +5,9 @@
 //! `list` to its console and saves each detail tab and the restart confirmation.
 //! ABMPT_GUI_CAPTURE_BOT=<bot> selects a TestDummy bot, saves its view and the remove
 //! confirmation, and removes it when ABMPT_GUI_CAPTURE_BOT_REMOVE=1.
+//! ABMPT_GUI_CAPTURE_ACCOUNTS=<TestDummy source id> saves that source's account pool, the remove
+//! confirmation and a made-up pending sign-in (layout only: no code is asked from Microsoft);
+//! ABMPT_GUI_CAPTURE_ACCOUNT_REMOVE=<alias> then removes that account through the page.
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 
@@ -164,6 +167,43 @@ fn bot_steps(name: String) -> Vec<Step> {
     v
 }
 
+/// The account pool page of a TestDummy source (see the module comment).
+fn account_steps(id: String) -> Vec<Step> {
+    let mut v = Vec::new();
+    v.push(run(move |_, sw| {
+        sw.invoke_pick_source(id.clone().into());
+        sw.set_page(5);
+        sw.invoke_refresh_accounts();
+    }));
+    v.push(Step::Wait);
+    v.push(Step::SaveSettings("settings-accounts.png"));
+    v.push(run(|_, sw| {
+        // The last account, which the seeded pools give bots.
+        let n = sw.get_accounts().row_count();
+        if let Some(a) = n.checked_sub(1).and_then(|i| sw.get_accounts().row_data(i)) {
+            sw.set_account_remove_pending(a.alias);
+        }
+    }));
+    v.push(Step::SaveSettings("settings-account-remove-confirm.png"));
+    v.push(run(|_, sw| sw.set_account_remove_pending("".into())));
+    if let Ok(alias) = std::env::var("ABMPT_GUI_CAPTURE_ACCOUNT_REMOVE") {
+        v.push(run(move |_, sw| sw.invoke_remove_account(alias.clone().into())));
+        v.push(Step::Wait);
+        v.push(Step::SaveSettings("settings-account-removed.png"));
+    }
+    // A made-up pending row, to see the code box without asking Microsoft for a code.
+    v.push(run(|_, sw| {
+        let mut rows: Vec<crate::AccountRow> = sw.get_accounts().iter().collect();
+        let sample = serde_json::json!({"accounts": [{"alias": "sample", "status": "pending", "usedBy": [],
+            "login": {"userCode": "ABCD-1234", "link": "https://www.microsoft.com/link?otc=ABCD-1234",
+                      "expiresAt": "2026-12-17T10:15:00.000Z"}}]});
+        rows.extend(crate::view::account_rows(&sample));
+        sw.set_accounts(crate::model(rows));
+    }));
+    v.push(Step::SaveSettings("settings-account-code.png"));
+    v
+}
+
 fn steps(select: Option<String>) -> Vec<Step> {
     let mut v = vec![Step::Wait, Step::Wait];
     if let (Ok(name), Ok(core)) = (std::env::var("ABMPT_GUI_CAPTURE_ADMIN"), std::env::var("ABMPT_GUI_CAPTURE_ADMIN_CORE")) {
@@ -251,6 +291,9 @@ fn steps(select: Option<String>) -> Vec<Step> {
         }));
         v.push(Step::Wait);
         v.push(Step::SaveSettings("settings-token-revoked.png"));
+    }
+    if let Ok(id) = std::env::var("ABMPT_GUI_CAPTURE_ACCOUNTS") {
+        v.extend(account_steps(id));
     }
     v.push(run(|_, sw| sw.set_page(2)));
     v.push(Step::SaveSettings("settings-preferences.png"));

@@ -96,6 +96,11 @@ pub enum Cmd {
     TokenList,
     TokenCreate(String),
     TokenRevoke(String),
+    /// The account pool of the settings page's TestDummy source.
+    AccountList,
+    AccountAdd(String),
+    AccountLogin(String),
+    AccountRemove(String),
     /// Upload a jar and deploy it to the instance (never restarts).
     PluginUpload(String, PathBuf),
     /// instance, "remove" | "rollback", plugin
@@ -134,6 +139,10 @@ enum Event {
     Tokens(String, Result<Value, String>),
     TokenCreated(String, String, Result<Value, String>),
     TokenRevoked(String, String, Result<String, String>),
+    Accounts(String, Result<Value, String>),
+    /// Source, alias, the device code (`account-add` / `account-login`).
+    AccountStarted(String, String, Result<Value, String>),
+    AccountRemoved(String, String, Result<String, String>),
     PluginDone(Result<String, String>),
     /// instance, folder, file_list reply
     Files(String, String, Result<Value, String>),
@@ -220,6 +229,17 @@ struct Tokens {
     busy: bool,
     /// name, token, MCP entry: shown once.
     created: Option<(String, String, String)>,
+}
+
+/// What the settings page shows about a TestDummy source's account pool.
+#[derive(Default)]
+struct Accounts {
+    rows: Option<Vec<AccountRow>>,
+    message: String,
+    error: bool,
+    busy: bool,
+    /// A sign-in is waiting for its code: read `account-list` on every refresh until it ends.
+    watch: bool,
 }
 
 #[derive(Default)]
@@ -312,6 +332,7 @@ struct State {
     message: String,
     show_rcon: bool,
     tokens: Tokens,
+    accounts: Accounts,
     /// `plugin_list` of the selected instance.
     plugins: Value,
     plugin_busy: bool,
@@ -686,6 +707,7 @@ fn handle_cmd(st: &mut State, cmd: Cmd, ev: &mpsc::UnboundedSender<Event>) {
             if st.admin != id {
                 st.admin = id;
                 st.tokens = Tokens { rows: Some(Vec::new()), ..Default::default() };
+                st.accounts = Accounts { rows: Some(Vec::new()), ..Default::default() };
                 st.core = Core { rows: Some(Vec::new()), versions: Some(Default::default()), ..Default::default() };
             }
         }
@@ -898,6 +920,31 @@ fn handle_cmd(st: &mut State, cmd: Cmd, ev: &mpsc::UnboundedSender<Event>) {
         // The loop pushes everything after each command.
         Cmd::Repaint => {}
         Cmd::TokenList => list_tokens(st, ev),
+        Cmd::AccountList => list_accounts(st, ev),
+        Cmd::AccountAdd(alias) | Cmd::AccountLogin(alias) if !view::alias_ok(&alias) => {
+            account_message(st, trf("account.invalid_alias", &[("alias", &alias)]), true);
+        }
+        Cmd::AccountAdd(ref alias) | Cmd::AccountLogin(ref alias) => {
+            let Some(h) = st.handle_of(&st.admin) else { return };
+            let tool = if matches!(cmd, Cmd::AccountAdd(_)) { "account-add" } else { "account-login" };
+            let (src, alias) = (st.admin.clone(), alias.clone());
+            st.accounts.busy = true;
+            let ev = ev.clone();
+            tokio::spawn(async move {
+                let r = h.call_json(tool, json!({"alias": alias})).await;
+                let _ = ev.send(Event::AccountStarted(src, alias, r));
+            });
+        }
+        Cmd::AccountRemove(alias) => {
+            let Some(h) = st.handle_of(&st.admin) else { return };
+            let src = st.admin.clone();
+            st.accounts.busy = true;
+            let ev = ev.clone();
+            tokio::spawn(async move {
+                let r = h.call("account-remove", json!({"alias": alias})).await;
+                let _ = ev.send(Event::AccountRemoved(src, alias, r));
+            });
+        }
         Cmd::TokenCreate(name) => {
             let Some(h) = st.handle_of(&st.admin) else { return };
             let src = st.admin.clone();
@@ -1017,6 +1064,47 @@ fn list_core_jars(st: &mut State, ev: &mpsc::UnboundedSender<Event>) {
     });
 }
 
+fn list_accounts(st: &mut State, ev: &mpsc::UnboundedSender<Event>) {
+    let Some(h) = st.handle_of(&st.admin) else { return };
+    let src = st.admin.clone();
+    st.accounts.busy = true;
+    let ev = ev.clone();
+    tokio::spawn(async move {
+        let r = h.call_json("account-list", json!({})).await;
+        let _ = ev.send(Event::Accounts(src, r));
+    });
+}
+
+fn account_message(st: &mut State, text: String, error: bool) {
+    st.accounts.message = text;
+    st.accounts.error = error;
+}
+
+/// A service error as shown on the accounts page; a service without a pool gets one plain sentence.
+fn account_error(key: &'static str, e: &str) -> String {
+    if e.contains("The account pool is not set up") {
+        tr("account.not_set_up").into()
+    } else {
+        trf(key, &[("error", &e)])
+    }
+}
+
+/// The result of `account-list`, from the page or from the refresh while a sign-in waits.
+fn apply_accounts(st: &mut State, r: Result<Value, String>) {
+    match r {
+        Ok(v) => {
+            let rows = view::account_rows(&v);
+            st.accounts.watch = rows.iter().any(|a| a.pending);
+            st.accounts.rows = Some(rows);
+        }
+        Err(e) => {
+            st.accounts.watch = false;
+            st.accounts.rows = Some(Vec::new());
+            account_message(st, account_error("account.list_failed", &e), true);
+        }
+    }
+}
+
 fn list_tokens(st: &mut State, ev: &mpsc::UnboundedSender<Event>) {
     let Some(h) = st.handle_of(&st.admin) else { return };
     let src = st.admin.clone();
@@ -1099,11 +1187,14 @@ fn handle_event(st: &mut State, ev: Event, tx: &mpsc::UnboundedSender<Event>) {
                     st.message = format!("{}: {}", src.name, trf("conn.connected", &[("host", &host)]));
                     let abmpt = src.abmpt;
                     put_src(st, (i, src));
-                    // Tokens and core jars exist only on ABMPT-MCP.
+                    // Tokens and core jars exist only on ABMPT-MCP, the account pool only on TestDummy.
                     if st.admin == id && abmpt {
                         st.tokens = Tokens::default();
                         list_tokens(st, tx);
                         list_core_jars(st, tx);
+                    } else if st.admin == id {
+                        st.accounts = Accounts::default();
+                        list_accounts(st, tx);
                     }
                 }
                 Err(e) => {
@@ -1137,6 +1228,7 @@ fn handle_event(st: &mut State, ev: Event, tx: &mpsc::UnboundedSender<Event>) {
             }
         }
         Event::Tokens(src, _) | Event::TokenCreated(src, ..) | Event::TokenRevoked(src, ..) | Event::CoreJars(src, _)
+        | Event::Accounts(src, _) | Event::AccountStarted(src, ..) | Event::AccountRemoved(src, ..)
         | Event::CoreJarDone(src, _) | Event::CoreVersions(src, ..)
             if src != st.admin => {}
         Event::Tokens(_, r) => {
@@ -1168,6 +1260,29 @@ fn handle_event(st: &mut State, ev: Event, tx: &mpsc::UnboundedSender<Event>) {
                 Err(e) => token_message(st, trf("token.create_failed", &[("error", &e)]), true),
             }
             list_tokens(st, tx);
+        }
+        Event::Accounts(_, r) => {
+            st.accounts.busy = false;
+            apply_accounts(st, r);
+        }
+        Event::AccountStarted(_, alias, r) => {
+            st.accounts.busy = false;
+            match r {
+                Ok(_) => {
+                    account_message(st, trf("account.started", &[("alias", &alias)]), false);
+                    st.accounts.watch = true;
+                }
+                Err(e) => account_message(st, account_error("account.start_failed", &e), true),
+            }
+            list_accounts(st, tx);
+        }
+        Event::AccountRemoved(_, alias, r) => {
+            st.accounts.busy = false;
+            match r {
+                Ok(_) => account_message(st, trf("account.removed", &[("alias", &alias)]), false),
+                Err(e) => account_message(st, account_error("account.remove_failed", &e), true),
+            }
+            list_accounts(st, tx);
         }
         Event::TokenRevoked(_, name, r) => {
             st.tokens.busy = false;
@@ -1413,6 +1528,13 @@ fn clear_selection(st: &mut State) {
 /// Read every connected source's list and stats, then the selected instance's log.
 /// `sample` adds a chart point.
 async fn refresh(st: &mut State, sample: bool) {
+    // A sign-in waiting for its code: follow it until it succeeds, fails or expires.
+    if st.accounts.watch
+        && let Some(h) = st.handle_of(&st.admin)
+    {
+        let r = h.call_json("account-list", json!({})).await;
+        apply_accounts(st, r);
+    }
     let mut reads = tokio::task::JoinSet::new();
     for src in &st.srcs {
         if let Some(h) = src.handle.clone() {
@@ -1654,6 +1776,8 @@ fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
     let (conn_state, conn_text) = admin.map(|s| (s.conn.state(), s.conn.text())).unwrap_or((0, tr("conn.not_connected").into()));
     let token_rows = st.tokens.rows.take();
     let (token_msg, token_err, token_busy) = (st.tokens.message.clone(), st.tokens.error, st.tokens.busy);
+    let account_rows = st.accounts.rows.take();
+    let (account_msg, account_err, account_busy) = (st.accounts.message.clone(), st.accounts.error, st.accounts.busy);
     let created = st.tokens.created.take();
     let trust = st.trust.take();
     let open_settings = st.open_settings.take();
@@ -1757,6 +1881,12 @@ fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
         sw.set_token_message(token_msg.into());
         sw.set_token_message_error(token_err);
         sw.set_token_busy(token_busy);
+        if let Some(rows) = account_rows {
+            sw.set_accounts(model(rows));
+        }
+        sw.set_account_message(account_msg.into());
+        sw.set_account_message_error(account_err);
+        sw.set_account_busy(account_busy);
         if let Some((name, token, entry)) = created {
             sw.set_created_name(name.into());
             sw.set_created_token(token.into());

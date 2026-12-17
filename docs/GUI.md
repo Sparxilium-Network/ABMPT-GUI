@@ -1,6 +1,6 @@
 # Desktop GUI (abmpt-gui)
 
-> Last modified: 2026-12-17 | Base commit: `b0c2458`
+> Last modified: 2026-12-17 | Base commit: `f295216`
 
 English | [繁體中文](zh-tw/GUI.md)
 
@@ -58,7 +58,7 @@ CPU, memory, TPS and host information come from the service's `instance_stats` t
 
 The **ABMPT TestDummy** tab lists the TestDummy sources with their bots below them (no player, CPU, memory or TPS columns, and no "New instance…"): name, state (online, connecting, offline) and the server it joined; the source's row shows the bot count and the limit. The list is read every 3 seconds (`bot-list`). Selecting a bot shows:
 
-- the server, version, last error, last disconnect reason, creation time, last use by an AI and the time it is removed if still idle (times in UTC);
+- the server, account, version, last error, last disconnect reason, creation time, last use by an AI and the time it is removed if still idle (times in UTC);
 - **Messages received**: the bot's message log (chat, system messages, action bar, titles, its own events in yellow), oldest first. Only new messages are read each time (`bot-log` from the last `lastId`); up to 2000 lines are kept. Following, scrolling and copying work as in the console.
 - **Remove bot**: asks for confirmation, then disconnects the bot and deletes it with its log (`bot-remove`); AI clients using it then get "No bot named …".
 
@@ -70,7 +70,7 @@ Switch to it with the "Settings" tab at the top left of the title bar, and back 
 
 ### Sources
 
-The left column lists every source: its connection light, name and address. The tick box chooses whether the source is **shown**: shown sources appear on the main view and connect at startup; an unticked source is disconnected and left out. "Add source" adds an empty one. Click a source to manage it on the right, in up to three tabs: **Connection**, and for ABMPT-MCP sources **AI tokens** and **Core jars** (TestDummy sources only have Connection).
+The left column lists every source: its connection light, name and address. The tick box chooses whether the source is **shown**: shown sources appear on the main view and connect at startup; an unticked source is disconnected and left out. "Add source" adds an empty one. Click a source to manage it on the right, in up to three tabs: **Connection**, then **AI tokens** and **Core jars** for ABMPT-MCP sources or **Account pool** for TestDummy sources.
 
 Any number of sources can be set up, for example three ABMPT-MCP services and five ABMPT-TestDummy services.
 
@@ -106,6 +106,16 @@ For the source chosen on the left, once connected, you can list, create and revo
 - To create one, enter a name (1–32 of `a-z`, `0-9`, `_`, `-`); the token and an MCP entry ready to paste into `.mcp.json` are shown, each with a "Copy" button. **The token is shown only this once**: after "Done" or a disconnect it cannot be seen again; the server only stores a hash.
 - Revoking needs a second press to confirm, and the AI using that token stops working immediately.
 - These tools are only offered on the GUI's SSH connection, not to AIs connecting over HTTPS, so an AI cannot create tokens itself.
+
+#### Account pool (TestDummy)
+
+For a TestDummy source started with an account pool (`--accounts-dir` or `TESTDUMMY_ACCOUNTS_DIR`), this tab lists the Microsoft accounts bots can join servers with: alias, status (ready, signing in, failed, sign in again), Minecraft name and the bots using it. A service without a pool says so here. One bot uses an account at a time.
+
+- **Add and sign in**: enter an alias (1–32 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit). The service asks Microsoft for a device code (`account-add`); the page shows the code, a "Copy code" button and "Open in browser". The link already holds the code; sign in there with the Microsoft account the bot should use, before the time shown (about 15 minutes). The page reads `account-list` every 3 seconds while a sign-in waits and shows the result. The password is typed only on Microsoft's page: neither the GUI nor TestDummy sees it. At most 3 sign-ins can wait at once.
+- **Sign in again**: for an account whose sign-in failed or no longer works (`account-login`); its old sign-in is kept until the new one succeeds.
+- **Remove…** / **Cancel sign-in…**: needs a second press to confirm (`account-remove`). It deletes the account and its saved sign-in, or cancels the waiting sign-in; **bots using the account are removed too**, and the confirmation names them.
+- "Open in browser" only opens https links on Microsoft's hosts (microsoft.com, live.com, microsoftonline.com); the GUI starts the default browser directly, without a shell.
+- A bot's details show the account it uses.
 
 #### Core jars
 

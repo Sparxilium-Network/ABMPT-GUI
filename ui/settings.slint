@@ -1,5 +1,6 @@
 // Settings: a page of the main window, picked in the title bar. Pages: Sources, with a tab per
-// source for Connection (0), Tokens (1) and Core jars (4); Preferences (2), About (3).
+// source for Connection (0), Tokens (1) and Core jars (4) of ABMPT-MCP, or Connection (0) and
+// Accounts (5) of ABMPT-TestDummy; Preferences (2), About (3).
 // Its state is the SettingsState global, so Rust sets it on the main window.
 import { Button, LineEdit, TextEdit, ComboBox, CheckBox, ScrollView, ListView, Palette } from "std-widgets.slint";
 import { Theme, AppearanceSync, T } from "theme.slint";
@@ -18,6 +19,25 @@ export struct SourceRow {
 export struct TokenRow {
     name: string,
     created: string,
+}
+
+// An account of a TestDummy source's account pool.
+export struct AccountRow {
+    alias: string,
+    status-text: string,
+    status-color: color,
+    // Minecraft name, once signed in
+    name: string,
+    // bots using it, comma separated
+    used-by: string,
+    error: string,
+    // failed or needs-login: offer to sign in again
+    can-login: bool,
+    pending: bool,
+    // while pending: the device code, the link to open and when the code expires
+    code: string,
+    link: string,
+    expires: string,
 }
 
 export struct CoreJarRow {
@@ -77,7 +97,7 @@ component Dot inherits Rectangle {
 }
 
 export global SettingsState {
-    // 0 Connection, 1 Tokens, 2 Preferences, 3 About
+    // 0 Connection, 1 Tokens, 2 Preferences, 3 About, 4 Core jars, 5 Accounts
     in-out property <int> page;
 
     // ------------------------------------------------------------ connection
@@ -145,6 +165,20 @@ export global SettingsState {
     callback create-token(string);
     callback revoke-token(string);
 
+    // ------------------------------------------------------------ accounts (TestDummy)
+    in property <[AccountRow]> accounts;
+    in property <string> account-message;
+    in property <bool> account-message-error;
+    in property <bool> account-busy;
+    in-out property <string> new-alias;
+    in-out property <string> account-remove-pending;
+    callback refresh-accounts();
+    callback add-account(string);
+    callback login-account(string);
+    callback remove-account(string);
+    // open a sign-in link in the browser (Microsoft hosts only)
+    callback open-link(string);
+
     // core jars
     in property <[CoreJarRow]> core-jars;
     in property <string> core-message;
@@ -200,7 +234,7 @@ export component SettingsPage inherits Rectangle {
                 alignment: start;
                 NavItem {
                     text: T.get("settings.nav_sources");
-                    selected: SettingsState.page == 0 || SettingsState.page == 1 || SettingsState.page == 4;
+                    selected: SettingsState.page == 0 || SettingsState.page == 1 || SettingsState.page == 4 || SettingsState.page == 5;
                     clicked => { SettingsState.page = 0; }
                 }
                 NavItem { text: T.get("settings.nav_preferences"); selected: SettingsState.page == 2; clicked => { SettingsState.page = 2; } }
@@ -209,7 +243,7 @@ export component SettingsPage inherits Rectangle {
         }
 
         // ------------------------------------------------------------ sources
-        if SettingsState.page == 0 || SettingsState.page == 1 || SettingsState.page == 4: HorizontalLayout {
+        if SettingsState.page == 0 || SettingsState.page == 1 || SettingsState.page == 4 || SettingsState.page == 5: HorizontalLayout {
           horizontal-stretch: 1;
           // the source list
           Rectangle {
@@ -278,6 +312,15 @@ export component SettingsPage inherits Rectangle {
                 if (root.connected) { SettingsState.refresh-tokens(); }
               }
             }
+            if !SettingsState.abmpt: NavItem {
+              width: 110px;
+              text: T.get("settings.nav_accounts");
+              selected: SettingsState.page == 5;
+              clicked => {
+                SettingsState.page = 5;
+                if (root.connected) { SettingsState.refresh-accounts(); }
+              }
+            }
             if SettingsState.abmpt: NavItem {
               width: 110px;
               text: T.get("settings.nav_core_jars");
@@ -291,7 +334,7 @@ export component SettingsPage inherits Rectangle {
           Rectangle { height: 1px; background: Palette.border; }
 
         // ------------------------------------------------------------ connection
-        if SettingsState.page == 0 || !SettingsState.abmpt: HorizontalLayout {
+        if SettingsState.page == 0 || (!SettingsState.abmpt && SettingsState.page != 5): HorizontalLayout {
             horizontal-stretch: 1;
             vertical-stretch: 1;
             sv1 := ScrollView {
@@ -632,6 +675,168 @@ export component SettingsPage inherits Rectangle {
                 content-height: sv2.content-height;
                 visible-height: sv2.visible-height;
                 value <=> sv2.content-y;
+            }
+        }
+
+        // ------------------------------------------------------------ accounts (TestDummy)
+        if SettingsState.page == 5 && !SettingsState.abmpt: HorizontalLayout {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            sv5 := ScrollView {
+              vertical-scrollbar-policy: always-off;
+              horizontal-stretch: 1;
+              VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                alignment: start;
+                Heading { text: T.get("settings.nav_accounts"); }
+                Hint { text: T.get("account.description"); }
+                if !root.connected: Text {
+                    text: T.get("token.connect_first");
+                    color: Theme.muted;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        text <=> SettingsState.new-alias;
+                        placeholder-text: T.get("account.alias_hint");
+                        enabled: root.connected && !SettingsState.account-busy;
+                        accepted => {
+                            if (self.text != "") { SettingsState.add-account(self.text); }
+                        }
+                    }
+                    Button {
+                        text: T.get("account.add");
+                        primary: true;
+                        enabled: root.connected && !SettingsState.account-busy && SettingsState.new-alias != "";
+                        clicked => { SettingsState.add-account(SettingsState.new-alias); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: T.get("account.col_alias"); width: 140px; font-weight: 700; }
+                    Text { text: T.get("account.col_status"); width: 90px; font-weight: 700; }
+                    Text { text: T.get("account.col_name"); width: 140px; font-weight: 700; }
+                    Text { text: T.get("account.col_used_by"); font-weight: 700; horizontal-stretch: 1; }
+                    Button {
+                        text: T.get("common.refresh");
+                        enabled: root.connected && !SettingsState.account-busy;
+                        clicked => { SettingsState.refresh-accounts(); }
+                    }
+                }
+                if root.connected && SettingsState.accounts.length == 0 && !SettingsState.account-message-error: Text {
+                    text: T.get("account.empty");
+                    color: Theme.muted;
+                }
+                for a in SettingsState.accounts: VerticalLayout {
+                    spacing: 4px;
+                    padding-top: 3px;
+                    padding-bottom: 3px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: a.alias; width: 140px; vertical-alignment: center; overflow: elide; }
+                        Text { text: a.status-text; width: 90px; color: a.status-color; vertical-alignment: center; overflow: elide; }
+                        Text { text: a.name; width: 140px; vertical-alignment: center; overflow: elide; }
+                        if SettingsState.account-remove-pending != a.alias: Text {
+                            text: a.used-by;
+                            color: Theme.muted;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if SettingsState.account-remove-pending != a.alias && a.can-login: Button {
+                            text: T.get("account.login");
+                            enabled: root.connected && !SettingsState.account-busy;
+                            clicked => { SettingsState.login-account(a.alias); }
+                        }
+                        if SettingsState.account-remove-pending != a.alias: Button {
+                            text: a.pending ? T.get("account.cancel_ask") : T.get("account.remove_ask");
+                            enabled: root.connected && !SettingsState.account-busy;
+                            clicked => { SettingsState.account-remove-pending = a.alias; }
+                        }
+                        if SettingsState.account-remove-pending == a.alias: Text {
+                            text: a.used-by == "" ? T.get("account.remove_warning") : T.format("account.remove_warning_bots", ["bots", a.used-by]);
+                            color: Theme.error;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            wrap: word-wrap;
+                        }
+                        if SettingsState.account-remove-pending == a.alias: Button {
+                            text: T.get("common.cancel");
+                            clicked => { SettingsState.account-remove-pending = ""; }
+                        }
+                        if SettingsState.account-remove-pending == a.alias: Button {
+                            text: T.get("account.remove");
+                            primary: true;
+                            enabled: !SettingsState.account-busy;
+                            clicked => {
+                                SettingsState.remove-account(a.alias);
+                                SettingsState.account-remove-pending = "";
+                            }
+                        }
+                    }
+                    if a.error != "": Text {
+                        text: a.error;
+                        color: Theme.error;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    // A pending sign-in: the code to enter on Microsoft's page and the link to it.
+                    if a.code != "": Rectangle {
+                        border-width: 1px;
+                        border-color: Theme.ok;
+                        border-radius: 6px;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 6px;
+                            Text {
+                                text: T.format("account.code_title", ["alias", a.alias]);
+                                font-weight: 700;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                code-text := LineEdit {
+                                    text: a.code;
+                                    read-only: true;
+                                    font-family: "Consolas";
+                                    font-size: 20px;
+                                    width: 220px;
+                                }
+                                Button {
+                                    text: T.get("account.copy_code");
+                                    clicked => {
+                                        code-text.select-all();
+                                        code-text.copy();
+                                    }
+                                }
+                                Button {
+                                    text: T.get("account.open_link");
+                                    primary: true;
+                                    clicked => { SettingsState.open-link(a.link); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            link-text := LineEdit {
+                                text: a.link;
+                                read-only: true;
+                                font-size: 12px;
+                            }
+                            Hint { text: T.format("account.code_steps", ["time", a.expires]); }
+                        }
+                    }
+                }
+                Text {
+                    text: SettingsState.account-message;
+                    color: SettingsState.account-message-error ? Theme.error : Theme.muted;
+                    wrap: word-wrap;
+                }
+              }
+            }
+            SideScrollBar {
+                content-height: sv5.content-height;
+                visible-height: sv5.visible-height;
+                value <=> sv5.content-y;
             }
         }
 

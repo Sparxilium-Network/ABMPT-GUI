@@ -10,7 +10,7 @@ use crate::{
     AppWindow, Cmd, ConnectReq, SettingsState, SourceInfo, T, Theme, WindowCtl,
     config::{self, Settings, Source, WindowSize},
     i18n::{self, tr, trf},
-    model, ssh,
+    model, ssh, view,
 };
 
 /// Index of the project combo box -> PaperMC project.
@@ -134,6 +134,12 @@ impl Ctx {
         sw.set_remove_pending(false);
         sw.set_created_token("".into());
         sw.set_created_entry("".into());
+        sw.set_account_remove_pending("".into());
+        // Pages of the other kind of source are not shown for this one.
+        let abmpt = src.kind != "testdummy";
+        if (abmpt && sw.get_page() == 5) || (!abmpt && matches!(sw.get_page(), 1 | 4)) {
+            sw.set_page(0);
+        }
         scan(&sw);
         self.show_known(&sw);
         let _ = self.tx.send(Cmd::Admin(src.id));
@@ -141,6 +147,7 @@ impl Ctx {
         match sw.get_page() {
             1 => sw.invoke_refresh_tokens(),
             4 => sw.invoke_refresh_core_jars(),
+            5 => sw.invoke_refresh_accounts(),
             _ => {}
         }
     }
@@ -535,6 +542,40 @@ pub fn init(ctx: &Ctx, ui: &AppWindow, s: &Settings) {
         let _ = t.send(Cmd::TokenRevoke(name.to_string()));
     });
 
+    let t = ctx.tx.clone();
+    sw.on_refresh_accounts(move || {
+        let _ = t.send(Cmd::AccountList);
+    });
+    let (t, w) = (ctx.tx.clone(), ui.as_weak());
+    sw.on_add_account(move |alias| {
+        let alias = alias.trim().to_string();
+        if !alias.is_empty() {
+            let _ = t.send(Cmd::AccountAdd(alias));
+            if let Some(ui) = w.upgrade() {
+                ui.global::<SettingsState>().set_new_alias("".into());
+            }
+        }
+    });
+    let t = ctx.tx.clone();
+    sw.on_login_account(move |alias| {
+        let _ = t.send(Cmd::AccountLogin(alias.to_string()));
+    });
+    let t = ctx.tx.clone();
+    sw.on_remove_account(move |alias| {
+        let _ = t.send(Cmd::AccountRemove(alias.to_string()));
+    });
+    let t = ctx.tx.clone();
+    sw.on_open_link(move |url| {
+        let notice = if !view::link_ok(&url) {
+            trf("account.link_refused", &[("url", &url.as_str())])
+        } else if let Err(e) = open_url(&url) {
+            trf("account.open_failed", &[("error", &e.to_string())])
+        } else {
+            return;
+        };
+        let _ = t.send(Cmd::Notice(notice));
+    });
+
     let (t, w) = (ctx.tx.clone(), ui.as_weak());
     sw.on_refresh_core_jars(move || {
         let _ = t.send(Cmd::CoreJars);
@@ -600,4 +641,27 @@ pub fn init(ctx: &Ctx, ui: &AppWindow, s: &Settings) {
         }
         c.save();
     });
+}
+
+/// Open a checked https link in the default browser, without a shell in between.
+fn open_url(url: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32.exe");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    cmd.spawn().map(|_| ())
 }
