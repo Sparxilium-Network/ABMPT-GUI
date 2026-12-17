@@ -12,6 +12,12 @@ ABMPT-GUI 可以連 ABMPT-TestDummy 的管理通道，列出 bot、讀 bot 日�
 - bot 的詳細畫面是獨立區塊（資訊、日誌、移除），不顯示實例的分頁、操作與主控台；移除用一般確認視窗（不用輸入名稱，因為 bot 隨時可由 AI 重建、沒有資料遺失的問題）。
 - 設定頁 TestDummy 來源只有「連線」分頁；說明文字與「金鑰被拒」訊息改指 TestDummy 的 setup 第 4 步。
 
+## 分頁（2026-12-17 追加）
+- 使用者要求把「實例」分頁拆成「ABMPT」與「ABMPT TestDummy」兩個，各自只列自己類型的來源。`WindowCtl.view`：0 ABMPT、1 設定、2 TestDummy（保留 1 給設定，舊的程式碼不用改）。
+- worker 產生兩份清單（`instances`、`bot-rows`），Slint 依分頁挑一份；TestDummy 分頁不顯示玩家／CPU／記憶體／TPS 欄與「新增實例…」，名稱欄加寬以顯示狀態與伺服器。
+- 選取只有一個：另一種類型被選取時，這個分頁顯示「請選擇…」提示，但不清掉選取，ABMPT 實例的未儲存編輯切回來仍在；在 TestDummy 分頁點 bot 時照原本流程詢問是否放棄編輯。
+- 驗證：capture 截 ABMPT 分頁（只有 ABMPT 來源）、TestDummy 分頁（bot 與類型選錯的來源）、選取 bot 後的 ABMPT 分頁（顯示提示）。
+
 ## 驗證
 - `cargo test` 27 項通過（新增 bot 清單與日誌解析測試）、`cargo clippy --all-targets --features capture` 無警告。
 - 本機實測（暫時金鑰與資料夾，都只綁本機位址）：TestDummy（它的 dist，未改它的檔案）＋ Paper 26.2 ＋ ViaVersion／ViaBackwards，bot 以 26.1 連線；另跑一個 ABMPT 服務。用 capture 確認：

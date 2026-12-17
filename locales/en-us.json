@@ -149,6 +149,7 @@
   "detail.delete": "Delete…",
   "detail.reset_world": "Reset world…",
   "detail.restart": "Restart",
+  "detail.select_bot": "Select a bot.",
   "detail.select_instance": "Select an instance.",
   "detail.start": "Start",
   "detail.stop": "Stop",
@@ -193,11 +194,13 @@
   "key.passphrase_protected": "passphrase protected",
   "key.unsupported": "not supported",
   "key.unsupported_hint": "not supported (use Ed25519, ECDSA P-384 or P-521)",
+  "list.bot": "Bot",
   "list.empty": "No instances yet.",
   "list.instance": "Instance",
   "list.memory": "Memory",
   "list.new_instance": "New instance…",
-  "list.no_sources": "No sources are shown. Add or tick one in Settings › Sources.",
+  "list.no_sources": "No ABMPT-MCP sources are shown. Add or tick one in Settings › Sources.",
+  "list.no_testdummy_sources": "No ABMPT-TestDummy sources are shown. Add one (type ABMPT-TestDummy) or tick one in Settings › Sources.",
   "list.players": "Players",
   "pass.body": "Connecting to “{source}” needs this private key's passphrase:",
   "pass.note": "The passphrase stays in memory until the GUI closes and is never saved. Other sources using the same key will not ask again.",
@@ -376,5 +379,6 @@
   "window.minimize": "Minimize",
   "window.restore": "Restore",
   "window.settings": "Settings",
-  "window.tab_instances": "Instances"
+  "window.tab_abmpt": "ABMPT",
+  "window.tab_testdummy": "ABMPT TestDummy"
 }

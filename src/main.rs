@@ -1533,10 +1533,11 @@ fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(v)))
 }
 
-/// The instance list: a header row per shown source, its instances below unless folded.
-fn tree_rows(st: &State) -> Vec<InstRow> {
+/// One tab's list: a header row per shown source of that kind (ABMPT-MCP or ABMPT-TestDummy),
+/// its instances or bots below unless folded.
+fn tree_rows(st: &State, abmpt: bool) -> Vec<InstRow> {
     let mut rows = Vec::new();
-    for src in st.srcs.iter().filter(|s| s.visible) {
+    for src in st.srcs.iter().filter(|s| s.visible && s.abmpt == abmpt) {
         let folded = st.collapsed.contains(&src.id);
         let note = if src.handle.is_some() && !src.abmpt {
             view::bot_summary(src.list.len(), &src.stats)
@@ -1591,7 +1592,8 @@ fn source_rows(st: &State) -> Vec<SourceRow> {
 /// Copy the state into the window (models must be created on the UI thread).
 fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
     let connected = st.any_connected();
-    let rows = tree_rows(st);
+    let rows = tree_rows(st, true);
+    let bot_rows = tree_rows(st, false);
     let sources = source_rows(st);
     let shown = st.srcs.iter().filter(|s| s.visible).count();
     let up = st.srcs.iter().filter(|s| s.visible && s.handle.is_some()).count();
@@ -1663,6 +1665,7 @@ fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
         ui.set_connected(connected);
         ui.set_host_text(summary.into());
         ui.set_instances(model(rows));
+        ui.set_bot_rows(model(bot_rows));
         ui.set_selected_source_name(source_name.into());
         ui.set_d_bot(bot);
         if bot {

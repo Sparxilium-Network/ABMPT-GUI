@@ -1,4 +1,4 @@
-// Title bar of the frameless main window: icon, view switch (instances / settings), drag area,
+// Title bar of the frameless main window: icon, view switch (ABMPT / ABMPT TestDummy / settings), drag area,
 // minimize / maximize / close.
 import { Palette } from "std-widgets.slint";
 import { Theme, WindowCtl, T } from "theme.slint";
@@ -102,9 +102,16 @@ export component TitleBar inherits Rectangle {
                 ViewTab {
                     // server rack: two boxes with a light each
                     icon: "M 2 2.5 L 14 2.5 L 14 7 L 2 7 Z M 2 9 L 14 9 L 14 13.5 L 2 13.5 Z M 4.5 4.75 L 5.5 4.75 M 4.5 11.25 L 5.5 11.25";
-                    text: T.get("window.tab_instances");
+                    text: T.get("window.tab_abmpt");
                     selected: WindowCtl.view == 0;
                     clicked => { WindowCtl.view = 0; }
+                }
+                ViewTab {
+                    // test dummy: head and shoulders
+                    icon: "M 10.5 5 A 2.5 2.5 0 1 1 5.5 5 A 2.5 2.5 0 1 1 10.5 5 Z M 2.5 14 C 2.5 10.5 5 9 8 9 C 11 9 13.5 10.5 13.5 14";
+                    text: T.get("window.tab_testdummy");
+                    selected: WindowCtl.view == 2;
+                    clicked => { WindowCtl.view = 2; }
                 }
                 ViewTab {
                     // gear: ring with eight teeth

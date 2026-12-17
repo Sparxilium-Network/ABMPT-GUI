@@ -272,6 +272,11 @@ export component AppWindow inherits Window {
 
     // list and selection
     in property <[InstRow]> instances;
+    // the ABMPT-TestDummy tab's list: its sources and their bots
+    in property <[InstRow]> bot-rows;
+    // the ABMPT-TestDummy tab is shown instead of the ABMPT one
+    property <bool> bots-view: WindowCtl.view == 2;
+    property <[InstRow]> list-rows: root.bots-view ? root.bot-rows : root.instances;
     // the selected instance's key ("<source id>/<name>"), its name and its source's name
     in-out property <string> selected;
     in-out property <string> selected-name;
@@ -437,18 +442,19 @@ export component AppWindow inherits Window {
                         padding-left: 8px;
                         padding-right: 8px;
                         height: 24px;
-                        Text { text: T.get("list.instance"); width: 160px; font-weight: 700; vertical-alignment: center; }
-                        Text { text: T.get("list.players"); width: 52px; font-weight: 700; vertical-alignment: center; }
-                        Text { text: "CPU"; width: 52px; font-weight: 700; vertical-alignment: center; }
-                        Text { text: T.get("list.memory"); width: 60px; font-weight: 700; vertical-alignment: center; }
-                        Text { text: "TPS"; font-weight: 700; vertical-alignment: center; }
+                        if root.bots-view: Text { text: T.get("list.bot"); font-weight: 700; vertical-alignment: center; }
+                        if !root.bots-view: Text { text: T.get("list.instance"); width: 160px; font-weight: 700; vertical-alignment: center; }
+                        if !root.bots-view: Text { text: T.get("list.players"); width: 52px; font-weight: 700; vertical-alignment: center; }
+                        if !root.bots-view: Text { text: "CPU"; width: 52px; font-weight: 700; vertical-alignment: center; }
+                        if !root.bots-view: Text { text: T.get("list.memory"); width: 60px; font-weight: 700; vertical-alignment: center; }
+                        if !root.bots-view: Text { text: "TPS"; font-weight: 700; vertical-alignment: center; }
                     }
                     HorizontalLayout {
                         horizontal-stretch: 1;
                         vertical-stretch: 1;
                         sv1 := ListView {
                             vertical-scrollbar-policy: always-off;
-                            for inst in root.instances: Rectangle {
+                            for inst in root.list-rows: Rectangle {
                                 height: inst.header ? 34px : inst.empty ? 28px : 44px;
                                 background: inst.header ? Palette.alternate-background
                                     : inst.key != "" && inst.key == root.selected ? Palette.selection-background.transparentize(60%)
@@ -506,7 +512,7 @@ export component AppWindow inherits Window {
                                     padding-right: 8px;
                                     spacing: 0px;
                                     HorizontalLayout {
-                                        width: 148px;
+                                        width: root.bots-view ? 340px : 148px;
                                         spacing: 6px;
                                         padding-left: inst.depth * 22px;
                                         Dot { background: inst.status-color; y: (parent.height - self.height) / 2; }
@@ -525,10 +531,10 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                     }
-                                    Text { text: inst.players; width: 52px; vertical-alignment: center; }
-                                    Text { text: inst.cpu; width: 52px; vertical-alignment: center; }
-                                    Text { text: inst.mem; width: 60px; vertical-alignment: center; }
-                                    Text { text: inst.tps; vertical-alignment: center; }
+                                    if !root.bots-view: Text { text: inst.players; width: 52px; vertical-alignment: center; }
+                                    if !root.bots-view: Text { text: inst.cpu; width: 52px; vertical-alignment: center; }
+                                    if !root.bots-view: Text { text: inst.mem; width: 60px; vertical-alignment: center; }
+                                    if !root.bots-view: Text { text: inst.tps; vertical-alignment: center; }
                                 }
                             }
                         }
@@ -538,14 +544,14 @@ export component AppWindow inherits Window {
                             value <=> sv1.content-y;
                         }
                     }
-                    if root.instances.length == 0: Text {
-                        text: T.get("list.no_sources");
+                    if root.list-rows.length == 0: Text {
+                        text: root.bots-view ? T.get("list.no_testdummy_sources") : T.get("list.no_sources");
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         vertical-stretch: 1;
                         wrap: word-wrap;
                     }
-                    HorizontalLayout {
+                    if !root.bots-view: HorizontalLayout {
                         padding: 4px;
                         alignment: end;
                         Button {
@@ -562,13 +568,14 @@ export component AppWindow inherits Window {
             }
 
             // ------------------------------------------------------ detail
-            if root.selected == "": Text {
+            // A selection of the other tab's kind stays (with any unsaved edits) until this tab selects something.
+            if root.selected == "" || root.d-bot != root.bots-view: Text {
                 horizontal-stretch: 1;
-                text: T.get("detail.select_instance");
+                text: root.bots-view ? T.get("detail.select_bot") : T.get("detail.select_instance");
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            if root.selected != "" && root.d-bot: VerticalLayout {
+            if root.selected != "" && root.d-bot && root.bots-view: VerticalLayout {
                 horizontal-stretch: 1;
                 padding: 8px;
                 spacing: 6px;
@@ -605,7 +612,7 @@ export component AppWindow inherits Window {
                     Button { text: T.get("console.copy"); enabled: botlog.has-selection; clicked => { botlog.copy(); } }
                 }
             }
-            if root.selected != "" && !root.d-bot: VerticalLayout {
+            if root.selected != "" && !root.d-bot && !root.bots-view: VerticalLayout {
                 horizontal-stretch: 1;
                 padding: 8px;
                 spacing: 6px;

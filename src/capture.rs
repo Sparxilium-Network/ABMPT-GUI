@@ -19,6 +19,8 @@ enum Step {
     Run(Action),
     SaveMain(&'static str),
     SaveSettings(&'static str),
+    /// The ABMPT-TestDummy tab.
+    SaveBots(&'static str),
 }
 
 fn run(f: impl Fn(&AppWindow, &SettingsState) + 'static) -> Step {
@@ -142,20 +144,22 @@ fn admin_steps(name: String, core: String) -> Vec<Step> {
 
 fn bot_steps(name: String) -> Vec<Step> {
     let mut v = vec![run(move |ui, _| {
-        let Some(row) = ui.get_instances().iter().find(|r| !r.header && !r.empty && r.name == name.as_str()) else { return };
+        let Some(row) = ui.get_bot_rows().iter().find(|r| !r.header && !r.empty && r.name == name.as_str()) else { return };
         ui.set_selected(row.key.clone());
         ui.set_selected_name(row.name.clone());
         ui.invoke_select(row.key);
     })];
     v.extend((0..3).map(|_| Step::Wait));
-    v.push(Step::SaveMain("main-bot.png"));
+    v.push(Step::SaveBots("main-bot.png"));
     v.push(run(|ui, _| ui.set_dialog("bot-remove".into())));
-    v.push(Step::SaveMain("main-bot-remove-confirm.png"));
+    v.push(Step::SaveBots("main-bot-remove-confirm.png"));
     v.push(run(|ui, _| ui.set_dialog("".into())));
+    // the ABMPT tab keeps its own placeholder while a bot is selected
+    v.push(Step::SaveMain("main-bot-other-tab.png"));
     if std::env::var("ABMPT_GUI_CAPTURE_BOT_REMOVE").is_ok_and(|v| v == "1") {
         v.push(run(|ui, _| ui.invoke_delete_instance()));
         v.extend((0..3).map(|_| Step::Wait));
-        v.push(Step::SaveMain("main-bot-removed.png"));
+        v.push(Step::SaveBots("main-bot-removed.png"));
     }
     v
 }
@@ -208,6 +212,7 @@ fn steps(select: Option<String>) -> Vec<Step> {
         }
     } else {
         v.push(Step::SaveMain("main.png"));
+        v.push(Step::SaveBots("main-testdummy.png"));
     }
     // ABMPT_GUI_CAPTURE_FOLD=<source id>: fold that source in the list, then unfold it.
     if let Ok(id) = std::env::var("ABMPT_GUI_CAPTURE_FOLD") {
@@ -347,6 +352,10 @@ pub fn start(ui: &AppWindow) {
             Some(Step::Run(f)) => f(&ui, &sw),
             Some(Step::SaveMain(name)) => {
                 ui.global::<WindowCtl>().set_view(0);
+                save(ui.window(), name);
+            }
+            Some(Step::SaveBots(name)) => {
+                ui.global::<WindowCtl>().set_view(2);
                 save(ui.window(), name);
             }
             Some(Step::SaveSettings(name)) => {

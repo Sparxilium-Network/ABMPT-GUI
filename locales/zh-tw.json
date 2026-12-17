@@ -149,6 +149,7 @@
   "detail.delete": "刪除…",
   "detail.reset_world": "重置世界…",
   "detail.restart": "重新啟動",
+  "detail.select_bot": "請選擇一個 bot。",
   "detail.select_instance": "請選擇一個實例。",
   "detail.start": "啟動",
   "detail.stop": "停止",
@@ -193,11 +194,13 @@
   "key.passphrase_protected": "有密語保護",
   "key.unsupported": "不支援",
   "key.unsupported_hint": "不支援（請用 Ed25519、ECDSA P-384 或 P-521）",
+  "list.bot": "Bot",
   "list.empty": "還沒有任何實例。",
   "list.instance": "實例",
   "list.memory": "記憶體",
   "list.new_instance": "新增實例…",
-  "list.no_sources": "沒有顯示中的來源。請到設定 › 來源新增或勾選來源。",
+  "list.no_sources": "沒有顯示中的 ABMPT-MCP 來源。請到設定 › 來源新增或勾選來源。",
+  "list.no_testdummy_sources": "沒有顯示中的 ABMPT-TestDummy 來源。請到設定 › 來源新增（類型選 ABMPT-TestDummy）或勾選來源。",
   "list.players": "玩家",
   "pass.body": "連線到「{source}」需要這把私鑰的密語：",
   "pass.note": "密語只存在記憶體裡，關閉程式就清除，不會存檔。用同一把金鑰的其他來源不會再問。",
@@ -376,5 +379,6 @@
   "window.minimize": "最小化",
   "window.restore": "還原",
   "window.settings": "設定",
-  "window.tab_instances": "實例"
+  "window.tab_abmpt": "ABMPT",
+  "window.tab_testdummy": "ABMPT TestDummy"
 }

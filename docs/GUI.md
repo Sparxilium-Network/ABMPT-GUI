@@ -1,6 +1,6 @@
 # Desktop GUI (abmpt-gui)
 
-> Last modified: 2026-12-17 | Base commit: `afb1cad`
+> Last modified: 2026-12-17 | Base commit: `b0c2458`
 
 English | [繁體中文](zh-tw/GUI.md)
 
@@ -30,9 +30,9 @@ The executable is `target/release/abmpt-gui.exe` (no `.exe` on Linux / macOS): a
 
 ## Main window
 
-The main window has no system frame. The top left of the title bar has two tabs, **Instances** and **Settings**, switching between the main view and the settings page; the middle can be dragged to move the window and double-clicked to maximize; the right has minimize, maximize / restore and close; all edges and corners can be dragged to resize. The right side of the title bar shows how many of the shown sources are connected.
+The main window has no system frame. The top left of the title bar has three tabs: **ABMPT** lists only the ABMPT-MCP sources and their instances, **ABMPT TestDummy** lists only the ABMPT-TestDummy sources and their bots, and **Settings** opens the settings page. Each list tab keeps its own selection: selecting a bot does not show it on the ABMPT tab, and an instance selected there (with any unsaved edits) is shown again when you switch back, until you select a bot; the middle can be dragged to move the window and double-clicked to maximize; the right has minimize, maximize / restore and close; all edges and corners can be dragged to resize. The right side of the title bar shows how many of the shown sources are connected.
 
-- **Instance list**: grouped by source. Each shown source is a row with a fold arrow, its connection light and, once connected, the host's CPU count, load and available memory (or why it is not connected); click it to fold or unfold. Below it are that source's instances: status light, online players, CPU, memory, TPS. Velocity proxies are bold with a purple `PROXY` tag; their backends are indented below them and joined by tree lines, with a separator between groups.
+- **Instance list** (ABMPT tab): grouped by source. Each shown ABMPT-MCP source is a row with a fold arrow, its connection light and, once connected, the host's CPU count, load and available memory (or why it is not connected); click it to fold or unfold. Below it are that source's instances: status light, online players, CPU, memory, TPS. Velocity proxies are bold with a purple `PROXY` tag; their backends are indented below them and joined by tree lines, with a separator between groups.
 - **New instance…** (below the list): choose the source (connected ABMPT-MCP sources; the selected instance's source by default), enter a name, choose a core jar (download or upload one first on the settings page's "Core jars"), memory (e.g. `2G`, `1536M`), optionally a Velocity proxy to put it behind, Java (default "Auto" picks by the core's Minecraft version, e.g. 11 for 1.16.5; or choose 8 / 11 / 17 / 21 / 25 — if not installed yet, the service first downloads it from Adoptium and checks its signature, about 50 MB), whether to install the default plugins from Modrinth, and whether to start it with the service (same as `instance_create`). It is created stopped; behind a proxy, the proxy needs a restart before it lists the new backend.
 - **Reset world…** (right of the title; only for a stopped Paper / Folia server): delete the whole world (every dimension, `level.dat`, player data), or only some of the Nether, the End and the Overworld; a new seed can be given at the same time (empty for random). **No backup, cannot be undone**; the instance name must be typed in the confirmation dialog (same as `world_reset`). A new world is generated on the next start.
 - **Delete…** (right of the title): permanently delete the instance with its world, plugins, configs, logs and backups. A running instance is shut down first; a proxy that still has backends is refused. The instance name must be typed to confirm as well (same as `instance_delete`).
@@ -56,7 +56,7 @@ CPU, memory, TPS and host information come from the service's `instance_stats` t
 
 ### ABMPT-TestDummy bots
 
-Under a TestDummy source the list shows its bots instead of instances: name, state (online, connecting, offline) and the server it joined; the source's row shows the bot count and the limit. The list is read every 3 seconds (`bot-list`). Selecting a bot shows:
+The **ABMPT TestDummy** tab lists the TestDummy sources with their bots below them (no player, CPU, memory or TPS columns, and no "New instance…"): name, state (online, connecting, offline) and the server it joined; the source's row shows the bot count and the limit. The list is read every 3 seconds (`bot-list`). Selecting a bot shows:
 
 - the server, version, last error, last disconnect reason, creation time, last use by an AI and the time it is removed if still idle (times in UTC);
 - **Messages received**: the bot's message log (chat, system messages, action bar, titles, its own events in yellow), oldest first. Only new messages are read each time (`bot-log` from the last `lastId`); up to 2000 lines are kept. Following, scrolling and copying work as in the console.
@@ -66,7 +66,7 @@ The admin channel does not count as using a bot, so watching one does not keep i
 
 ## Settings page
 
-Switch to it with the "Settings" tab at the top left of the title bar, and back with "Instances". The settings page is inside the main window, not a separate window; the instances view keeps its state (selected instance, unsaved edits) while you switch.
+Switch to it with the "Settings" tab at the top left of the title bar, and back with "ABMPT" or "ABMPT TestDummy". The settings page is inside the main window, not a separate window; the main view keeps its state (selected instance, unsaved edits) while you switch.
 
 ### Sources
 
