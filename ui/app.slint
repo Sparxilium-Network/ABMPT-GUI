@@ -324,8 +324,10 @@ export component AppWindow inherits Window {
     // The editor text in syntax colors and the text they were made from (see CodeEditor).
     in property <styled-text> edit-colored;
     in property <string> edit-colored-source;
-    // The dark palette is in use (the colors are chosen for it).
-    out property <bool> dark-colors: Palette.color-scheme == ColorScheme.dark;
+    // The dark palette is in use (the syntax colors are chosen for it). Palette.color-scheme is
+    // `unknown` while following the system, so this goes by the Fluent background (#1C1C1C dark,
+    // #FAFAFA light), which follows the system's choice too.
+    out property <bool> dark-colors: Palette.background == #1C1C1C;
     callback edit-text-changed();
     changed dark-colors => { root.edit-text-changed(); }
     // For the review captures: put the editor's cursor or selection somewhere (a new serial applies it).

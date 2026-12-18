@@ -10,6 +10,9 @@
   - 顯示顏色時，TextInput 的文字色設為 `#00000001`。不能用完全透明：Slint 遇到透明文字色會整個跳過 TextInput 的繪製，連選取反白都不畫。
   - 游標是 TextInput 用文字色畫的，所以跟著變成看不見；改由 CodeEditor 依 `cursor-position-changed` 自己畫，530ms 閃爍。
 - 只有當 `colored-source` 等於目前的文字、而且沒有 IME 組字中時才顯示顏色。打字時先顯示 TextInput 自己的無色文字；停手 150ms（超過 64 KB 的檔案為 400ms）後，`src/highlight.rs` 在背景執行緒把文字轉成 markdown 並解析成 StyledText，再交回 UI 執行緒。結果回來時如果文字已經又改了，就丟掉。
+- 開啟檔案時，64 KB 以內直接在 UI 執行緒上色（幾 ms），不用先看到無色再等計時器；更大的檔案照樣交給計時器。
+- 深淺色依 Fluent 的背景色（`#1C1C1C` 為深色）判斷，因為「跟隨系統」時 `Palette.color-scheme` 是 `unknown`。
+- 列出、開啟、儲存檔案與下載不會觸發整輪刷新（所有來源的實例清單、統計與選取實例的 log），否則開檔的回覆要等刷新跑完才顯示，連線較慢時延遲很明顯。
 - `src/highlight.rs` 逐行切 span，行與行之間只帶少量狀態：YAML 區塊字串 `|`／`>`、TOML `"""`／`'''` 多行字串、properties 的反斜線續行。每個 span 都經過 `view::escape_markdown_into` 轉義：ASCII 標點加反斜線，行首空白改成不斷行空白，空行補一個不斷行空白，所以 markdown 不會吃掉縮排，也不會把內容當成語法。
 - 深色、淺色各一套顏色；切換主題時重新著色（`dark-colors` 屬性）。
 - 右鍵選單改用自己的翻譯 key：`editor.undo`／`redo`／`cut`／`paste`，複製與全選沿用 `console.*`。Fluent 版的 TextEdit 用的是 `@tr`，只有英文。

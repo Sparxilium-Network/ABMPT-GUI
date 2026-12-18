@@ -488,6 +488,9 @@ fn main() -> anyhow::Result<()> {
         timer.start(slint::TimerMode::SingleShot, delay, move || {
             let ui = w.unwrap();
             let text = ui.get_edit_text();
+            if ui.get_edit_colored_source() == text {
+                return;
+            }
             let lang = highlight::lang_for(&ui.get_edit_path());
             let dark = ui.get_dark_colors();
             let Some(lang) = lang.filter(|_| !text.is_empty()) else {
@@ -693,6 +696,25 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Syntax colors for a file just opened, made right away when it is small (a few ms) so it
+/// does not show without them first; larger ones get them from the editor's timer.
+fn color_now(ui: &AppWindow) {
+    let text = ui.get_edit_text();
+    let lang = highlight::lang_for(&ui.get_edit_path());
+    let styled = match lang {
+        Some(lang) if !text.is_empty() && text.len() <= 64 * 1024 => highlight::markdown(&text, lang, ui.get_dark_colors())
+            .and_then(|md| slint::StyledText::from_markdown(&md).ok()),
+        _ => None,
+    };
+    match styled {
+        Some(st) => {
+            ui.set_edit_colored(st);
+            ui.set_edit_colored_source(text);
+        }
+        None => ui.set_edit_colored_source(SharedString::new()),
+    }
+}
+
 /// Save after a preference changed; a failure shows in the status bar instead of a dialog.
 fn save_quietly(s: &Settings, ui: &AppWindow) {
     if let Err(e) = config::save(s) {
@@ -707,14 +729,23 @@ async fn worker(mut rx: mpsc::UnboundedReceiver<Cmd>, ui: Weak<AppWindow>) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
+            // Browsing files changes nothing the refresh reads, and the refresh waits for every
+            // source's list and stats and the selected log: while it runs the next click or reply
+            // waits too, so it is skipped for those.
             cmd = rx.recv() => {
                 let Some(cmd) = cmd else { return };
+                let quick = matches!(cmd, Cmd::FilesLoad(..) | Cmd::FileOpen(..) | Cmd::FileSave(..) | Cmd::PropsLoad(..) | Cmd::Download(..));
                 handle_cmd(&mut st, cmd, &ev_tx);
-                refresh(&mut st, false).await;
+                if !quick {
+                    refresh(&mut st, false).await;
+                }
             }
             Some(ev) = ev_rx.recv() => {
+                let quick = matches!(ev, Event::Files(..) | Event::FileLoaded(..) | Event::FileSaved(..) | Event::Props(..) | Event::Downloaded(..));
                 handle_event(&mut st, ev, &ev_tx);
-                refresh(&mut st, false).await;
+                if !quick {
+                    refresh(&mut st, false).await;
+                }
             }
             _ = tick.tick() => refresh(&mut st, true).await,
         }
@@ -1939,6 +1970,7 @@ fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
             ui.set_edit_path(path.into());
             ui.set_edit_text(text.into());
             ui.set_edit_dirty(false);
+            color_now(&ui);
         }
         if files_saved {
             ui.set_edit_dirty(false);
