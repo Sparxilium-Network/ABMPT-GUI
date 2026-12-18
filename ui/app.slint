@@ -1,9 +1,10 @@
 // Noto Sans TC (SIL OFL 1.1), compiled into the executable; see assets/README.md.
 import "../assets/fonts/NotoSansTC-VariableFont_wght.ttf";
-import { Button, LineEdit, CheckBox, ComboBox, ListView, TabWidget, VerticalBox, ScrollView, TextEdit, Palette } from "std-widgets.slint";
+import { Button, LineEdit, CheckBox, ComboBox, ListView, TabWidget, VerticalBox, ScrollView, Palette } from "std-widgets.slint";
 import { Theme, AppearanceSync, WindowCtl, T } from "theme.slint";
 import { TitleBar } from "title_bar.slint";
 import { SideScrollBar } from "scroll_bar.slint";
+import { CodeEditor } from "code_editor.slint";
 export { Theme, WindowCtl, T }
 export { SettingsState, TokenRow, CoreJarRow, SourceRow, AccountRow } from "settings.slint";
 import { SettingsPage, SettingsState } from "settings.slint";
@@ -320,6 +321,15 @@ export component AppWindow inherits Window {
     in-out property <string> edit-path;
     in-out property <string> edit-text;
     in-out property <bool> edit-dirty;
+    // The editor text in syntax colors and the text they were made from (see CodeEditor).
+    in property <styled-text> edit-colored;
+    in property <string> edit-colored-source;
+    // The dark palette is in use (the colors are chosen for it).
+    out property <bool> dark-colors: Palette.color-scheme == ColorScheme.dark;
+    callback edit-text-changed();
+    changed dark-colors => { root.edit-text-changed(); }
+    // For the review captures: put the editor's cursor or selection somewhere (a new serial applies it).
+    in property <{anchor: int, focus: int, serial: int}> edit-select;
     in property <string> files-note;
     in property <bool> files-note-error;
 
@@ -935,13 +945,15 @@ export component AppWindow inherits Window {
                                         clicked => { root.save-file(); }
                                     }
                                 }
-                                TextEdit {
+                                CodeEditor {
+                                    select-request: root.edit-select;
                                     vertical-stretch: 1;
                                     text <=> root.edit-text;
                                     enabled: root.edit-path != "";
-                                    wrap: no-wrap;
-                                    font-size: 12px;
+                                    colored: root.edit-colored;
+                                    colored-source: root.edit-colored-source;
                                     edited => { root.edit-dirty = true; }
+                                    text-changed => { root.edit-text-changed(); }
                                 }
                                 Text {
                                     text: root.files-note != "" ? root.files-note : T.get("files.redacted_note");

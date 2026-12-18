@@ -1,6 +1,6 @@
 # Desktop GUI (abmpt-gui)
 
-> Last modified: 2026-12-18 | Base commit: `268b561`
+> Last modified: 2026-12-18 | Base commit: `3e5e672`
 
 English | [繁體中文](zh-tw/GUI.md)
 
@@ -43,7 +43,7 @@ The main window has no system frame. The top left of the title bar has three tab
   - **Config files**: switches to the "Config files" tab, listing the files in `plugins/<plugin name>/`.
   - **Roll back…**: switch back to the previous backup (only when there is one); the current version becomes the backup. Asks for confirmation first.
   - **Remove…**: remove from `plugins/`; the jar is kept as a backup and the config folder is left alone. Asks for confirmation first.
-- **Config files**: the left side lists the editable text config files in the instance folder (`yml`, `json`, `properties`, `toml` and so on, as for `file_write`); a folder can be typed at the top to narrow it down (e.g. `plugins/LuckPerms`, empty for the whole instance). World, log and cache folders are not expanded; at most 500 entries. The list is a folder tree: folders start closed, with the number of files they hold; click one to open or close it (closing a folder also closes the folders inside it). Which folders are open is saved per instance, and listing again opens the folders of the file being edited. Edit on the right and press "Save" to write it back (same as `file_write`); the old version is backed up to `backups/<instance>/files/`.
+- **Config files**: the left side lists the editable text config files in the instance folder (`yml`, `json`, `properties`, `toml` and so on, as for `file_write`); a folder can be typed at the top to narrow it down (e.g. `plugins/LuckPerms`, empty for the whole instance). World, log and cache folders are not expanded; at most 500 entries. The list is a folder tree: folders start closed, with the number of files they hold; click one to open or close it (closing a folder also closes the folders inside it). Which folders are open is saved per instance, and listing again opens the folders of the file being edited. Edit on the right and press "Save" to write it back (same as `file_write`); the old version is backed up to `backups/<instance>/files/`. YAML (`.yml`, `.yaml`), TOML and `.properties` / `.lang` files are shown with syntax colors (keys, strings, comments, numbers and booleans, TOML tables); the colors are worked out a moment after typing stops, and until then the text shows without them. Files over 256 KB and files with tab characters are shown without colors.
   - Current services show the real values over the GUI's SSH connection (AI clients still get them masked). Older services show password and token values as `__ABMPT_REDACTED__`; leaving those lines unchanged keeps the original values. To change a password, write the new value.
   - Keys managed by the service (ports, RCON and so on in `server.properties`) cannot be changed; saving shows why.
   - Unsaved changes put a "●" after the file name; switching files, reloading or switching instances asks whether to discard them.

@@ -6,6 +6,7 @@
 #[cfg(feature = "capture")]
 mod capture;
 mod config;
+mod highlight;
 mod i18n;
 mod settings_ui;
 mod ssh;
@@ -477,6 +478,39 @@ fn main() -> anyhow::Result<()> {
     let (t, w) = (tx.clone(), ui.as_weak());
     ui.on_open_file(move |path| {
         let _ = t.send(Cmd::FileOpen(w.unwrap().get_selected().to_string(), path.to_string()));
+    });
+    // Syntax colors of the config file editor: made off the UI thread a moment after the text
+    // stops changing; a result for text that has changed since is dropped (see CodeEditor).
+    let (w, timer) = (ui.as_weak(), Rc::new(slint::Timer::default()));
+    ui.on_edit_text_changed(move || {
+        let w = w.clone();
+        let delay = std::time::Duration::from_millis(if w.unwrap().get_edit_text().len() > 64 * 1024 { 400 } else { 150 });
+        timer.start(slint::TimerMode::SingleShot, delay, move || {
+            let ui = w.unwrap();
+            let text = ui.get_edit_text();
+            let lang = highlight::lang_for(&ui.get_edit_path());
+            let dark = ui.get_dark_colors();
+            let Some(lang) = lang.filter(|_| !text.is_empty()) else {
+                ui.set_edit_colored_source(SharedString::new());
+                return;
+            };
+            let w = w.clone();
+            std::thread::spawn(move || {
+                let styled = highlight::markdown(&text, lang, dark).and_then(|md| slint::StyledText::from_markdown(&md).ok());
+                let _ = w.upgrade_in_event_loop(move |ui| {
+                    if ui.get_edit_text() != text {
+                        return;
+                    }
+                    match styled {
+                        Some(st) => {
+                            ui.set_edit_colored(st);
+                            ui.set_edit_colored_source(text);
+                        }
+                        None => ui.set_edit_colored_source(SharedString::new()),
+                    }
+                });
+            });
+        });
     });
     // Config files tree: rows rebuilt here from the listing and the open folders (saved).
     // The folder of the last listing: the folder box may be edited after it.

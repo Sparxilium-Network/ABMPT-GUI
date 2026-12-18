@@ -10,12 +10,14 @@
 //! ABMPT_GUI_CAPTURE_ACCOUNT_REMOVE=<Minecraft name> then removes that account through the page.
 //! ABMPT_GUI_CAPTURE_TREE=<folder>,<folder> (with _SELECT) opens those folders of the config
 //! file tree one by one, then closes the first again.
+//! ABMPT_GUI_CAPTURE_COLORS=<path>,<path> (with _SELECT) opens those config files and saves each
+//! with syntax colors, without them and in the dark palette.
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 
 use slint::{ComponentHandle, Model};
 
-use crate::{AppWindow, SettingsState, WindowCtl};
+use crate::{AppWindow, SettingsState, Theme, WindowCtl};
 
 type Action = Box<dyn Fn(&AppWindow, &SettingsState)>;
 
@@ -256,6 +258,11 @@ fn steps(select: Option<String>) -> Vec<Step> {
         if let Ok(folders) = std::env::var("ABMPT_GUI_CAPTURE_TREE") {
             v.extend(tree_steps(folders.split(',').map(String::from).collect()));
         }
+        // ABMPT_GUI_CAPTURE_COLORS=<path>,<path>: open each config file and save it with syntax
+        // colors, without them (to compare where the glyphs are) and in the dark palette.
+        if let Ok(paths) = std::env::var("ABMPT_GUI_CAPTURE_COLORS") {
+            v.extend(colors_steps(paths.split(',').map(String::from).collect()));
+        }
         // ABMPT_GUI_CAPTURE_ACTION=restart|stop|start: run it as the confirm button would.
         if let Ok(action) = std::env::var("ABMPT_GUI_CAPTURE_ACTION") {
             v.push(run(move |ui, _| ui.invoke_action(action.clone().into())));
@@ -377,6 +384,40 @@ fn tree_steps(folders: Vec<String>) -> Vec<Step> {
     v.push(Step::SaveMain("main-files-tree-open.png"));
     v.push(run(move |ui, _| ui.invoke_toggle_folder(first.clone().into())));
     v.push(Step::SaveMain("main-files-tree-closed.png"));
+    v
+}
+
+fn select(ui: &AppWindow, anchor: i32, focus: i32) {
+    let serial = ui.get_edit_select().2 + 1;
+    ui.set_edit_select((anchor, focus, serial));
+}
+
+fn colors_steps(paths: Vec<String>) -> Vec<Step> {
+    let mut v = vec![run(|ui, _| ui.set_detail_tab(3)), Step::Wait];
+    for (n, path) in paths.into_iter().enumerate() {
+        let name = |what: &str| -> &'static str { Box::leak(format!("main-colors-{n}{what}.png").into_boxed_str()) };
+        v.push(run(move |ui, _| {
+            ui.global::<Theme>().set_appearance(1);
+            ui.invoke_open_file(path.clone().into());
+        }));
+        v.extend([Step::Wait, Step::Wait]);
+        v.push(Step::SaveMain(name("")));
+        v.push(run(|ui, _| select(ui, 60, 60)));
+        v.push(Step::SaveMain(name("-caret")));
+        v.push(run(|ui, _| select(ui, 30, 89)));
+        v.push(Step::SaveMain(name("-selected")));
+        v.push(run(|ui, _| {
+            let t = format!("{}x", ui.get_edit_text());
+            ui.set_edit_text(t.into());
+        }));
+        v.push(Step::SaveMain(name("-typed")));
+        v.push(run(|ui, _| ui.set_edit_colored_source("".into())));
+        v.push(Step::SaveMain(name("-plain")));
+        v.push(run(|ui, _| ui.global::<Theme>().set_appearance(2)));
+        v.push(Step::Wait);
+        v.push(Step::SaveMain(name("-dark")));
+    }
+    v.push(run(|ui, _| ui.global::<Theme>().set_appearance(0)));
     v
 }
 

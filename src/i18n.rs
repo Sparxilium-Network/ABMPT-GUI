@@ -167,6 +167,7 @@ mod tests {
         include_str!("ssh.rs"),
         include_str!("view.rs"),
         include_str!("../ui/app.slint"),
+        include_str!("../ui/code_editor.slint"),
         include_str!("../ui/settings.slint"),
         include_str!("../ui/title_bar.slint"),
     ];

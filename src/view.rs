@@ -822,13 +822,22 @@ fn level_color(level: i32) -> Option<&'static str> {
 /// no-break spaces (markdown would drop them), and an empty line becomes one no-break space.
 fn escape_markdown(line: &str) -> String {
     let mut out = String::with_capacity(line.len() + 8);
-    let mut leading = true;
-    for ch in line.chars() {
-        if leading && (ch == ' ' || ch == '\t') {
+    escape_markdown_into(line, &mut true, &mut out);
+    if out.is_empty() {
+        out.push('\u{a0}');
+    }
+    out
+}
+
+/// Appends `part` of a line escaped as in [`escape_markdown`]; `leading` is true while only
+/// spaces and tabs have been seen on the line so far.
+pub fn escape_markdown_into(part: &str, leading: &mut bool, out: &mut String) {
+    for ch in part.chars() {
+        if *leading && (ch == ' ' || ch == '\t') {
             out.push_str(if ch == '\t' { "\u{a0}\u{a0}\u{a0}\u{a0}" } else { "\u{a0}" });
             continue;
         }
-        leading = false;
+        *leading = false;
         if ch.is_ascii_punctuation() {
             out.push('\\');
         }
@@ -836,10 +845,6 @@ fn escape_markdown(line: &str) -> String {
             out.push(ch);
         }
     }
-    if out.is_empty() {
-        out.push('\u{a0}');
-    }
-    out
 }
 
 /// The log as markdown for a `StyledText`: one paragraph per line, colored by level.
