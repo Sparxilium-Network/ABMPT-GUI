@@ -574,10 +574,86 @@ pub fn file_rows(v: &Value) -> (Vec<FileRow>, bool) {
         .filter_map(|e| {
             let (path, rest) = e.as_str()?.rsplit_once("  (")?;
             let bytes: u64 = rest.strip_suffix(" bytes)")?.parse().ok()?;
-            is_config_file(path).then(|| FileRow { path: path.into(), size: fmt_size(bytes).into() })
+            is_config_file(path).then(|| FileRow {
+                path: path.into(),
+                name: path.into(),
+                size: fmt_size(bytes).into(),
+                ..Default::default()
+            })
         })
         .collect();
     (rows, v["truncated"].as_bool().unwrap_or(false))
+}
+
+#[derive(Default)]
+struct Folder<'a> {
+    dirs: std::collections::BTreeMap<String, Folder<'a>>,
+    files: Vec<(&'a str, &'a FileRow)>,
+    count: usize,
+}
+
+/// Tree rows for the files below `dir`: folders first, then files, each sorted by name
+/// (case-insensitive); only folders in `open` (paths relative to the instance) show what is
+/// inside. A folder's size column shows how many files it holds.
+pub fn file_tree(files: &[FileRow], dir: &str, open: &[String]) -> Vec<FileRow> {
+    let prefix = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+    let mut root = Folder::default();
+    for f in files {
+        let rel = f.path.strip_prefix(prefix.as_str()).unwrap_or(&f.path);
+        let mut parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
+        let Some(name) = parts.pop() else { continue };
+        let mut node = &mut root;
+        node.count += 1;
+        for p in parts {
+            node = node.dirs.entry(p.to_string()).or_default();
+            node.count += 1;
+        }
+        node.files.push((name, f));
+    }
+    let mut out = Vec::new();
+    emit(&root, &prefix, 0, open, &mut out);
+    out
+}
+
+fn emit(node: &Folder, base: &str, depth: i32, open: &[String], out: &mut Vec<FileRow>) {
+    let mut dirs: Vec<_> = node.dirs.iter().collect();
+    dirs.sort_by_key(|(n, _)| n.to_lowercase());
+    for (name, sub) in dirs {
+        let path = format!("{base}{name}");
+        let is_open = open.contains(&path);
+        out.push(FileRow {
+            path: path.as_str().into(),
+            name: name.as_str().into(),
+            size: trf("files.folder_count", &[("count", &sub.count.to_string())]).into(),
+            depth,
+            folder: true,
+            open: is_open,
+        });
+        if is_open {
+            emit(sub, &format!("{path}/"), depth + 1, open, out);
+        }
+    }
+    let mut files = node.files.clone();
+    files.sort_by_key(|(n, _)| n.to_lowercase());
+    for (name, f) in files {
+        out.push(FileRow { name: name.into(), depth, ..f.clone() });
+    }
+}
+
+/// Folders above `path` (relative to the instance), outermost first; none when `path` is not
+/// below `dir`.
+pub fn ancestors(path: &str, dir: &str) -> Vec<String> {
+    let rel = if dir.is_empty() {
+        path
+    } else {
+        match path.strip_prefix(dir).and_then(|r| r.strip_prefix('/')) {
+            Some(r) => r,
+            None => return Vec::new(),
+        }
+    };
+    let parts: Vec<&str> = rel.split('/').collect();
+    let base = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+    (1..parts.len()).map(|i| format!("{base}{}", parts[..i].join("/"))).collect()
 }
 
 /// SVG path through `v` scaled to 0..max, newest point at the right edge of a 120 x 100 box.
@@ -961,6 +1037,36 @@ mod tests {
         assert_eq!(paths, ["plugins/LuckPerms/config.yml", "server.properties", "weird name (1).yml"]);
         assert_eq!(rows[0].size.as_str(), "2.0 KB");
         assert!(cut);
+    }
+
+    #[test]
+    fn file_tree_folds_folders() {
+        let f = |p: &str| FileRow { path: p.into(), name: p.into(), size: "1 B".into(), ..Default::default() };
+        let files = [
+            f("plugins/luckperms/translations/en.yml"),
+            f("plugins/luckperms/config.yml"),
+            f("plugins/Essentials/config.yml"),
+            f("lang/messages_zh.properties"),
+            f("lang/messages_en.properties"),
+            f("server.properties"),
+        ];
+        let show = |rows: Vec<FileRow>| rows.iter().map(|r| format!("{}{}{}", " ".repeat(r.depth as usize), r.name, if r.folder { "/" } else { "" })).collect::<Vec<_>>();
+        assert_eq!(show(file_tree(&files, "", &[])), ["lang/", "plugins/", "server.properties"]);
+        let open = ["plugins".to_string(), "plugins/luckperms".to_string(), "lang".to_string()];
+        assert_eq!(
+            show(file_tree(&files, "", &open)),
+            ["lang/", " messages_en.properties", " messages_zh.properties", "plugins/", " Essentials/", " luckperms/", "  translations/", "  config.yml", "server.properties"]
+        );
+        let rows = file_tree(&files, "", &open);
+        assert_eq!((rows[3].path.as_str(), rows[3].open), ("plugins", true));
+        assert_eq!(rows[7].path.as_str(), "plugins/luckperms/config.yml");
+        // Listed below a folder: paths stay relative to the instance.
+        let rows = file_tree(&files[..3], "plugins", &["plugins/luckperms".into()]);
+        assert_eq!(show(rows.clone()), ["Essentials/", "luckperms/", " translations/", " config.yml"]);
+        assert_eq!(rows[2].path.as_str(), "plugins/luckperms/translations");
+        assert_eq!(ancestors("plugins/a/b/c.yml", "plugins"), ["plugins/a", "plugins/a/b"]);
+        assert_eq!(ancestors("lang/x.properties", ""), ["lang"]);
+        assert!(ancestors("lang/x.properties", "plugins").is_empty());
     }
 
     #[test]

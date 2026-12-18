@@ -1,6 +1,6 @@
 # Desktop GUI (abmpt-gui)
 
-> Last modified: 2026-12-17 | Base commit: `1355ce7`
+> Last modified: 2026-12-18 | Base commit: `268b561`
 
 English | [繁體中文](zh-tw/GUI.md)
 
@@ -43,8 +43,8 @@ The main window has no system frame. The top left of the title bar has three tab
   - **Config files**: switches to the "Config files" tab, listing the files in `plugins/<plugin name>/`.
   - **Roll back…**: switch back to the previous backup (only when there is one); the current version becomes the backup. Asks for confirmation first.
   - **Remove…**: remove from `plugins/`; the jar is kept as a backup and the config folder is left alone. Asks for confirmation first.
-- **Config files**: the left side lists the editable text config files in the instance folder (`yml`, `json`, `properties`, `toml` and so on, as for `file_write`); a folder can be typed at the top to narrow it down (e.g. `plugins/LuckPerms`, empty for the whole instance). World, log and cache folders are not expanded; at most 500 entries. Edit on the right and press "Save" to write it back (same as `file_write`); the old version is backed up to `backups/<instance>/files/`.
-  - Password and token values are shown as `__ABMPT_REDACTED__`; leaving those lines unchanged keeps the original values. To change a password, write the new value.
+- **Config files**: the left side lists the editable text config files in the instance folder (`yml`, `json`, `properties`, `toml` and so on, as for `file_write`); a folder can be typed at the top to narrow it down (e.g. `plugins/LuckPerms`, empty for the whole instance). World, log and cache folders are not expanded; at most 500 entries. The list is a folder tree: folders start closed, with the number of files they hold; click one to open or close it (closing a folder also closes the folders inside it). Which folders are open is saved per instance, and listing again opens the folders of the file being edited. Edit on the right and press "Save" to write it back (same as `file_write`); the old version is backed up to `backups/<instance>/files/`.
+  - Current services show the real values over the GUI's SSH connection (AI clients still get them masked). Older services show password and token values as `__ABMPT_REDACTED__`; leaving those lines unchanged keeps the original values. To change a password, write the new value.
   - Keys managed by the service (ports, RCON and so on in `server.properties`) cannot be changed; saving shows why.
   - Unsaved changes put a "●" after the file name; switching files, reloading or switching instances asks whether to discard them.
   - Settings changed while the server runs usually need a restart (or the plugin's own reload command) to take effect.
@@ -139,7 +139,7 @@ Version, config file location and licenses.
 
 ## Config file
 
-All settings are stored in `~/.config/abmpt-gui/config.json` (Windows: `%USERPROFILE%\.config\abmpt-gui\config.json`); the `ABMPT_GUI_CONFIG` environment variable can point to another file. It contains the sources (name, type, address, port, private key path, shown or not), trusted fingerprints, appearance, font, language, the main window's size, and the "Follow log", "Hide RCON connection messages" and "Via console input" choices. **It holds no secrets**: only the private key's path, never the passphrase. A config file from an older version (one address) becomes a single source named "ABMPT".
+All settings are stored in `~/.config/abmpt-gui/config.json` (Windows: `%USERPROFILE%\.config\abmpt-gui\config.json`); the `ABMPT_GUI_CONFIG` environment variable can point to another file. It contains the sources (name, type, address, port, private key path, shown or not), trusted fingerprints, appearance, font, language, the main window's size, the "Follow log", "Hide RCON connection messages" and "Via console input" choices, and the open folders of each instance's config file list. **It holds no secrets**: only the private key's path, never the passphrase. A config file from an older version (one address) becomes a single source named "ABMPT".
 
 - Every change is written immediately, to a temporary file first and then renamed, so a crash never leaves a half-written file.
 - A corrupt config file is kept as `config.json.corrupt` and the GUI starts with defaults, explaining this in the status bar.

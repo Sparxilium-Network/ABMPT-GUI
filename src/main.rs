@@ -478,6 +478,60 @@ fn main() -> anyhow::Result<()> {
     ui.on_open_file(move |path| {
         let _ = t.send(Cmd::FileOpen(w.unwrap().get_selected().to_string(), path.to_string()));
     });
+    // Config files tree: rows rebuilt here from the listing and the open folders (saved).
+    // The folder of the last listing: the folder box may be edited after it.
+    let (w, p, listed) = (ui.as_weak(), prefs.clone(), Rc::new(RefCell::new(String::new())));
+    ui.on_rebuild_files(move |fresh| {
+        let ui = w.unwrap();
+        if fresh {
+            *listed.borrow_mut() = ui.get_files_dir().trim().trim_matches('/').to_string();
+        }
+        let (key, dir) = (ui.get_files_for().to_string(), listed.borrow().clone());
+        let entries: Vec<FileRow> = ui.get_file_entries().iter().collect();
+        let mut s = p.borrow_mut();
+        // A new listing opens the folders of the file being edited.
+        let edit = ui.get_edit_path().to_string();
+        if fresh && entries.iter().any(|f| f.path == edit) {
+            let open = s.file_tree_open.entry(key.clone()).or_default();
+            let before = open.len();
+            for a in view::ancestors(&edit, &dir) {
+                if !open.contains(&a) {
+                    open.push(a);
+                }
+            }
+            if open.len() != before {
+                save_quietly(&s, &ui);
+            }
+        }
+        let open = s.file_tree_open.get(&key).cloned().unwrap_or_default();
+        ui.set_files(model(view::file_tree(&entries, &dir, &open)));
+    });
+    let (w, p) = (ui.as_weak(), prefs.clone());
+    ui.on_toggle_folder(move |path| {
+        let ui = w.unwrap();
+        let key = ui.get_files_for().to_string();
+        if key.is_empty() {
+            return;
+        }
+        {
+            let mut s = p.borrow_mut();
+            let open = s.file_tree_open.entry(key.clone()).or_default();
+            let path = path.to_string();
+            if let Some(i) = open.iter().position(|f| *f == path) {
+                // Closing a folder also forgets the folders inside it.
+                let inner = format!("{path}/");
+                open.remove(i);
+                open.retain(|f| !f.starts_with(&inner));
+            } else {
+                open.push(path);
+            }
+            if open.is_empty() {
+                s.file_tree_open.remove(&key);
+            }
+            save_quietly(&s, &ui);
+        }
+        ui.invoke_rebuild_files(false);
+    });
     let (t, w) = (tx.clone(), ui.as_weak());
     ui.on_save_file(move || {
         let ui = w.unwrap();
@@ -1843,7 +1897,8 @@ fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
         if let Some((key, dir, rows, note)) = files_list {
             ui.set_files_for(key.into());
             ui.set_files_dir(dir.into());
-            ui.set_files(model(rows));
+            ui.set_file_entries(model(rows));
+            ui.invoke_rebuild_files(true);
             ui.set_files_list_note(note.into());
         }
         if let Some((path, text)) = files_open {

@@ -8,6 +8,8 @@
 //! ABMPT_GUI_CAPTURE_ACCOUNTS=<TestDummy source id> saves that source's account pool, the remove
 //! confirmation and a made-up pending sign-in (layout only: no code is asked from Microsoft);
 //! ABMPT_GUI_CAPTURE_ACCOUNT_REMOVE=<Minecraft name> then removes that account through the page.
+//! ABMPT_GUI_CAPTURE_TREE=<folder>,<folder> (with _SELECT) opens those folders of the config
+//! file tree one by one, then closes the first again.
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 
@@ -249,6 +251,11 @@ fn steps(select: Option<String>) -> Vec<Step> {
         if let Ok(path) = std::env::var("ABMPT_GUI_CAPTURE_EDIT") {
             v.extend(edit_steps(path));
         }
+        // ABMPT_GUI_CAPTURE_TREE=<folder>,<folder>: list the whole instance, open those folders
+        // of the config file tree one by one, then close the first again.
+        if let Ok(folders) = std::env::var("ABMPT_GUI_CAPTURE_TREE") {
+            v.extend(tree_steps(folders.split(',').map(String::from).collect()));
+        }
         // ABMPT_GUI_CAPTURE_ACTION=restart|stop|start: run it as the confirm button would.
         if let Ok(action) = std::env::var("ABMPT_GUI_CAPTURE_ACTION") {
             v.push(run(move |ui, _| ui.invoke_action(action.clone().into())));
@@ -348,6 +355,28 @@ fn plugin_steps(jar: &str) -> Vec<Step> {
     }));
     v.extend((0..3).map(|_| Step::Wait));
     v.push(Step::SaveMain("main-plugin-removed.png"));
+    v
+}
+
+fn tree_steps(folders: Vec<String>) -> Vec<Step> {
+    let mut v = vec![
+        run(|ui, _| {
+            ui.set_detail_tab(3);
+            ui.set_files_dir("".into());
+            ui.invoke_load_files();
+        }),
+        Step::Wait,
+        Step::SaveMain("main-files-tree.png"),
+    ];
+    let first = folders.first().cloned().unwrap_or_default();
+    v.push(run(move |ui, _| {
+        for f in &folders {
+            ui.invoke_toggle_folder(f.into());
+        }
+    }));
+    v.push(Step::SaveMain("main-files-tree-open.png"));
+    v.push(run(move |ui, _| ui.invoke_toggle_folder(first.clone().into())));
+    v.push(Step::SaveMain("main-files-tree-closed.png"));
     v
 }
 

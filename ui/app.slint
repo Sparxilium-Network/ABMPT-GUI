@@ -62,9 +62,14 @@ export struct PropRow {
     desc: string,
 }
 
+// A file or, in the tree, a folder (`path` is relative to the instance folder)
 export struct FileRow {
     path: string,
+    name: string,
     size: string,
+    depth: int,
+    folder: bool,
+    open: bool,
 }
 
 export struct LogLine {
@@ -307,6 +312,8 @@ export component AppWindow inherits Window {
     // Files tab: editable files of `files-for` below `files-dir`, and the open file
     in property <string> files-for;
     in-out property <string> files-dir;
+    // every listed file; `files` is the tree rows shown from it
+    in property <[FileRow]> file-entries;
     in property <[FileRow]> files;
     in property <string> files-list-note;
     in property <bool> files-busy;
@@ -384,6 +391,9 @@ export component AppWindow inherits Window {
     callback plugin-op(string, string);
     callback load-files();
     callback open-file(string);
+    // rebuild the tree rows from file-entries (fresh: a new listing came in)
+    callback rebuild-files(bool);
+    callback toggle-folder(string);
     callback save-file();
     // "file": the open file, "folder": files-dir (empty = the whole instance)
     callback download(string);
@@ -844,9 +854,13 @@ export component AppWindow inherits Window {
                                             vertical-scrollbar-policy: always-off;
                                             for f in root.files: Rectangle {
                                                 height: 26px;
-                                                background: f.path == root.edit-path ? Palette.selection-background.transparentize(60%) : (fta.has-hover ? Palette.alternate-background : transparent);
+                                                background: !f.folder && f.path == root.edit-path ? Palette.selection-background.transparentize(60%) : (fta.has-hover ? Palette.alternate-background : transparent);
                                                 fta := TouchArea {
                                                     clicked => {
+                                                        if (f.folder) {
+                                                            root.toggle-folder(f.path);
+                                                            return;
+                                                        }
                                                         if (f.path == root.edit-path) {
                                                             return;
                                                         }
@@ -858,10 +872,21 @@ export component AppWindow inherits Window {
                                                     }
                                                 }
                                                 HorizontalLayout {
-                                                    padding-left: 6px;
+                                                    padding-left: 6px + f.depth * 14px;
                                                     padding-right: 6px;
-                                                    spacing: 6px;
-                                                    Text { text: f.path; font-size: 12px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                                    spacing: 4px;
+                                                    Rectangle {
+                                                        width: 10px;
+                                                        if f.folder: Path {
+                                                            width: 8px;
+                                                            height: 8px;
+                                                            viewbox-width: 10;
+                                                            viewbox-height: 10;
+                                                            fill: Theme.muted;
+                                                            commands: f.open ? "M 1 2 L 9 2 L 5 8 Z" : "M 2 1 L 8 5 L 2 9 Z";
+                                                        }
+                                                    }
+                                                    Text { text: f.name; font-size: 12px; font-weight: f.folder ? 600 : 400; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
                                                     Text { text: f.size; font-size: 11px; color: Palette.foreground.transparentize(40%); vertical-alignment: center; }
                                                 }
                                             }

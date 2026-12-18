@@ -101,6 +101,9 @@ pub struct Settings {
     pub hide_rcon: bool,
     /// Console commands go to the server's console input (stdin) instead of RCON.
     pub console_stdin: bool,
+    /// Open folders of each instance's config file tree (`<source>/<instance>` → folder paths).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub file_tree_open: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Settings {
@@ -118,6 +121,7 @@ impl Default for Settings {
             follow_log: true,
             hide_rcon: true,
             console_stdin: false,
+            file_tree_open: BTreeMap::new(),
         }
     }
 }
