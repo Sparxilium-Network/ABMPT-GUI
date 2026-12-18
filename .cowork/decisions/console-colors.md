@@ -24,4 +24,5 @@
 - 截圖 `ABMPT_GUI_CAPTURE_CONSOLE=1` 用假內容看版面；LogView 只在 serial 變動時換文字，所以截圖步驟也要遞增 `log-serial`。
 
 ## 實測
-- 2026-12-18 在本機 Windows 用服務端分支跑 Paper 26.4.1：`logs_tail` 回 `# console:` 來源、GUI 正確顯示，但 JVM 帶了 `-Dterminal.ansi=true` 仍沒有任何 ANSI。服務端在 Linux 上實測有 ANSI，正式主機也是 Linux，所以只影響本機 Windows 測試。GUI 的解析以服務端在 Linux 看到的實際序列寫成單元測試（`view::tests::console_colors`）。
+- Paper／Folia 26.x 的主控台是 Pearl（net.kyori.ansi），不是 TerminalConsoleAppender：`-Dterminal.ansi=true` 只能關掉顏色，沒有終端機時顏色等級是 none。服務端因此再加上 `-Dnet.kyori.ansi.colorLevel=indexed256`（ABMPT cd28cd3）；十六進位顏色會以 `38;5;n` 出現。
+- 2026-12-18 在本機 Windows 以隱藏視窗啟動服務（沒有主控台）跑 Paper 26.4.1：加上 colorLevel 之前 WARN 行也沒有 ANSI；加上之後 WARN 行以 `ESC[33;1m` 送達，GUI 顯示為亮黃。指令回覆走 RCON 時，Paper 回的是已攤平的純文字，`plugins`、`list` 都沒有 `§`。
