@@ -1,12 +1,12 @@
 # GUI 翻譯改為 MISF 式 JSON 與 key
 
-日期：2026-12-08，分支 `feat/gui-i18n-json`。使用者要求「翻譯的文本和方式參考MISF的JSON」。
+日期：2026-12-08，分支 `feat/gui-i18n-json`（已合併）。當時 GUI 還在 ABMPT-MCP 的 `gui/` 底下，文中的 `gui/` 路徑指那時的位置；拆成獨立 repo 後見 `repo-split.md`。使用者要求「翻譯的文本和方式參考MISF的JSON」。
 
 ## 使用者的決定
 - 語言選項：保留「跟隨系統／繁體中文／English」三個（MISF 只有兩個、預設繁中），預設仍跟隨系統。
 - 文字：只參考 `host.start_description` 這種 key 方式；現有中英文字原封不動，不改成 MISF 的用詞或標點習慣。
 
-## MISF 的做法（`C:\code\MISF-Management-Terminal\app`）
+## MISF 的做法（MISF-Management-Terminal 的 app）
 - `locales/zh-tw.json`、`en-us.json`，key 為 `群組.名稱`，具名參數 `{name}`；`include_str!` 內嵌，`OnceLock<BTreeMap>` 快取；找不到時退回 zh-TW，再退回 key。
 - Slint global `T { in property <int> language; pure callback lookup(key, language); get(key) }`，Rust 接 `on_lookup`；`language` 是參數，所以改變時文字重新求值。
 - 測試：兩邊 key 相同、不為空、參數名稱相同；原始碼中 `t.get("…")`／`T.get("…")` 的 key 都存在。

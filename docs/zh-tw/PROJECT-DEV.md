@@ -1,6 +1,6 @@
 # 開發說明
 
-> 最後修改：2026-12-18 ｜ 基於 commit：`d30e5c0`
+> 最後修改：2026-12-18 ｜ 基於 commit：`ae9763d`
 
 [English](../PROJECT-DEV.md) ｜ 繁體中文
 

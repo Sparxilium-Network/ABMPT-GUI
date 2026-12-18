@@ -12,7 +12,7 @@
 - 在上方輸入資料夾列出時，樹從那個資料夾開始，但存的路徑仍相對於實例，所以換資料夾列出也記得。用的是列出當時的資料夾，之後改輸入框不影響。
 - 箭頭用 Path 畫（和左邊來源清單同一個形狀）：▸▾ 字元在 Noto Sans TC 沒有字形，會顯示成方框。
 
-## 服務端遮蔽變更（ABMPT feat/wider-masking 91c8efc，尚未合併）
+## 服務端遮蔽變更（ABMPT feat/wider-masking 91c8efc，已合併進 ABMPT main）
 - SSH 通道的 file_read 等不再遮蔽，`# [abmpt]` 說明行也不會出現。GUI 的 `strip_read_note` 只在第一行同時有 `# [abmpt] ` 與 `__ABMPT_REDACTED__` 時才拿掉，對新服務不會誤刪，保留給舊服務。
 - 編輯器下方的提示改成「儲存時會備份舊版。較舊的服務才會顯示 __ABMPT_REDACTED__……」。
 
