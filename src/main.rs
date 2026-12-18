@@ -5,6 +5,7 @@
 
 #[cfg(feature = "capture")]
 mod capture;
+mod ansi;
 mod config;
 mod highlight;
 mod i18n;
@@ -94,6 +95,8 @@ pub enum Cmd {
     Notice(String),
     /// Push everything again (language changed).
     Repaint,
+    /// The window switched between the dark and light palette (console colors depend on it).
+    Dark(bool),
     TokenList,
     TokenCreate(String),
     TokenRevoke(String),
@@ -330,6 +333,8 @@ struct State {
     next_cmd: u64,
     /// `log_serial` of the log last sent to the window.
     shown_serial: i32,
+    /// The window uses the dark palette (console colors are made readable on it).
+    dark: bool,
     action_running: bool,
     message: String,
     show_rcon: bool,
@@ -479,6 +484,11 @@ fn main() -> anyhow::Result<()> {
     ui.on_open_file(move |path| {
         let _ = t.send(Cmd::FileOpen(w.unwrap().get_selected().to_string(), path.to_string()));
     });
+    let t = tx.clone();
+    ui.on_palette_changed(move |dark| {
+        let _ = t.send(Cmd::Dark(dark));
+    });
+    let _ = tx.send(Cmd::Dark(ui.get_dark_colors()));
     // Syntax colors of the config file editor: made off the UI thread a moment after the text
     // stops changing; a result for text that has changed since is dropped (see CodeEditor).
     let (w, timer) = (ui.as_weak(), Rc::new(slint::Timer::default()));
@@ -1021,7 +1031,7 @@ fn handle_cmd(st: &mut State, cmd: Cmd, ev: &mpsc::UnboundedSender<Event>) {
             let ev = ev.clone();
             tokio::spawn(async move {
                 let via = if stdin { "stdin" } else { "rcon" };
-                let r = h.call("console_command", json!({"name": name, "command": command, "via": via})).await;
+                let r = h.call("console_command", json!({"name": name, "command": command, "via": via, "colors": true})).await;
                 // The service's "sent" note is not shown; errors are.
                 let r = if stdin { r.map(|_| String::new()) } else { r };
                 let _ = ev.send(Event::ConsoleDone(key, id, r));
@@ -1039,6 +1049,11 @@ fn handle_cmd(st: &mut State, cmd: Cmd, ev: &mpsc::UnboundedSender<Event>) {
         Cmd::Notice(n) => st.message = n,
         // The loop pushes everything after each command.
         Cmd::Repaint => {}
+        Cmd::Dark(dark) => {
+            st.dark = dark;
+            // Lay the console out again with colors for the new palette.
+            st.shown_serial = st.log_serial.wrapping_add(1);
+        }
         Cmd::TokenList => list_tokens(st, ev),
         Cmd::AccountList => list_accounts(st, ev),
         Cmd::AccountAdd => {
@@ -1716,7 +1731,7 @@ async fn refresh(st: &mut State, sample: bool) {
     }
     // Polled like the log: plugin_list from the GUI is not audited.
     let (r, plugins) = tokio::join!(
-        h.call("logs_tail", json!({"name": name, "lines": LOG_LINES})),
+        h.call("logs_tail", json!({"name": name, "lines": LOG_LINES, "colors": true})),
         h.call_json("plugin_list", json!({"name": name}))
     );
     if !is_selected(st, &key) {
@@ -1884,7 +1899,7 @@ fn push_ui(st: &mut State, ui: &Weak<AppWindow>) {
     } else {
         let blocks = st.transcripts.get(&sel).map(Vec::as_slice).unwrap_or_default();
         st.shown_serial = st.log_serial;
-        Some(view::log_markdown(&view::merge_log(&st.logs, blocks)))
+        Some(view::log_markdown(&view::merge_log(&st.logs, blocks), st.dark))
     };
     let (serial, running, message) = (st.log_serial, st.action_running, st.message.clone());
     let admin = st.src(&st.admin);

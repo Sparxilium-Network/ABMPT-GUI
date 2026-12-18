@@ -10,6 +10,8 @@
 //! ABMPT_GUI_CAPTURE_ACCOUNT_REMOVE=<Minecraft name> then removes that account through the page.
 //! ABMPT_GUI_CAPTURE_TREE=<folder>,<folder> (with _SELECT) opens those folders of the config
 //! file tree one by one, then closes the first again.
+//! ABMPT_GUI_CAPTURE_CONSOLE=1 (with _SELECT) shows made-up console lines with ANSI and `§`
+//! colors in the light and dark palette.
 //! ABMPT_GUI_CAPTURE_COLORS=<path>,<path> (with _SELECT) opens those config files and saves each
 //! with syntax colors, without them and in the dark palette.
 
@@ -17,7 +19,7 @@ use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 
 use slint::{ComponentHandle, Model};
 
-use crate::{AppWindow, SettingsState, Theme, WindowCtl};
+use crate::{AppWindow, LogLine, SettingsState, Theme, WindowCtl};
 
 type Action = Box<dyn Fn(&AppWindow, &SettingsState)>;
 
@@ -263,6 +265,10 @@ fn steps(select: Option<String>) -> Vec<Step> {
         if let Ok(paths) = std::env::var("ABMPT_GUI_CAPTURE_COLORS") {
             v.extend(colors_steps(paths.split(',').map(String::from).collect()));
         }
+        // ABMPT_GUI_CAPTURE_CONSOLE=1: made-up console lines with ANSI and § colors, for the layout.
+        if std::env::var("ABMPT_GUI_CAPTURE_CONSOLE").is_ok() {
+            v.extend(console_steps());
+        }
         // ABMPT_GUI_CAPTURE_ACTION=restart|stop|start: run it as the confirm button would.
         if let Ok(action) = std::env::var("ABMPT_GUI_CAPTURE_ACTION") {
             v.push(run(move |ui, _| ui.invoke_action(action.clone().into())));
@@ -419,6 +425,49 @@ fn colors_steps(paths: Vec<String>) -> Vec<Step> {
     }
     v.push(run(|ui, _| ui.global::<Theme>().set_appearance(0)));
     v
+}
+
+/// Console lines as Paper prints them with ANSI on, and a `§` RCON reply.
+const SAMPLE_CONSOLE: &[(&str, i32)] = &[
+    ("[12:00:00 INFO]: Starting minecraft server version 1.21.4", 0),
+    ("[12:00:01 INFO]: \x1b[38;2;85;255;255m[LuckPerms] \x1b[38;2;170;170;170mLoading configuration...\x1b[0m", 0),
+    ("[12:00:01 INFO]: \x1b[38;2;0;170;0m       __    \x1b[38;2;0;170;170m  LuckPerms\x1b[0m", 0),
+    ("[12:00:02 WARN]: [Essentials] \x1b[38;2;255;255;85mYou are running an unsupported server version!\x1b[0m", 1),
+    ("[12:00:03 ERROR]: Could not load 'plugins/Broken.jar'", 2),
+    ("\tat org.bukkit.plugin.java.JavaPluginLoader.getPluginDescription(JavaPluginLoader.java:178)", 2),
+    ("[12:00:04 INFO]: \x1b[1;4;95mUnderlined magenta\x1b[24;39m back to normal, \x1b[30mblack\x1b[0m and §0dark §1blue§r", 0),
+    ("[12:00:05 INFO]: Done (4.512s)! For help, type \"help\"", 0),
+    ("> list", 3),
+    ("§6There are §c0§6 of a max of §c20§6 players online§r: ", 0),
+    ("§x§f§f§7§7§0§0hex orange §x§3§3§9§9§f§fhex blue §e中文訊息 §a綠色", 0),
+];
+
+fn console_steps() -> Vec<Step> {
+    let set = |dark: bool| {
+        move |ui: &AppWindow, _: &SettingsState| {
+            let lines: Vec<LogLine> = SAMPLE_CONSOLE.iter().map(|(t, l)| LogLine { text: (*t).into(), level: *l }).collect();
+            let md = crate::view::log_markdown(&lines, dark);
+            ui.set_log_text(slint::StyledText::from_markdown(&md).unwrap_or_else(|_| slint::StyledText::from_plain_text(&md)));
+            // The log view takes new text when the serial changes.
+            ui.set_log_serial(ui.get_log_serial() + 1000);
+        }
+    };
+    vec![
+        run(|ui, _| {
+            ui.global::<Theme>().set_appearance(1);
+            ui.set_detail_tab(0);
+        }),
+        Step::Wait,
+        Step::Wait,
+        run(set(false)),
+        Step::SaveMain("main-console-colors-light.png"),
+        run(|ui, _| ui.global::<Theme>().set_appearance(2)),
+        Step::Wait,
+        Step::Wait,
+        run(set(true)),
+        Step::SaveMain("main-console-colors-dark.png"),
+        run(|ui, _| ui.global::<Theme>().set_appearance(0)),
+    ]
 }
 
 fn edit_steps(path: String) -> Vec<Step> {

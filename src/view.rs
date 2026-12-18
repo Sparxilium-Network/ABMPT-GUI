@@ -755,13 +755,16 @@ fn is_rcon_noise(l: &str) -> bool {
 pub fn log_lines(text: &str, hide_rcon: bool) -> Vec<LogLine> {
     let mut level = 0;
     text.lines()
-        .filter(|l| !l.starts_with("# logs/latest.log:"))
-        .filter(|l| !(hide_rcon && is_rcon_noise(l)))
-        .map(|l| {
-            if l.starts_with('[') {
-                level = if l.contains("ERROR]") || l.contains("FATAL]") {
+        .enumerate()
+        // The header naming where the lines come from (the log file, or the console output).
+        .filter(|(i, l)| !(l.starts_with("# logs/latest.log:") || (*i == 0 && l.starts_with("# "))))
+        .map(|(_, l)| (l, crate::ansi::strip(l)))
+        .filter(|(_, p)| !(hide_rcon && is_rcon_noise(p)))
+        .map(|(l, p)| {
+            if p.starts_with('[') {
+                level = if p.contains("ERROR]") || p.contains("FATAL]") {
                     2
-                } else if l.contains("WARN]") {
+                } else if p.contains("WARN]") {
                     1
                 } else {
                     0
@@ -847,16 +850,40 @@ pub fn escape_markdown_into(part: &str, leading: &mut bool, out: &mut String) {
     }
 }
 
-/// The log as markdown for a `StyledText`: one paragraph per line, colored by level.
-pub fn log_markdown(lines: &[LogLine]) -> String {
+/// The log as markdown for a `StyledText`: one paragraph per line, colored by level, and by
+/// the line's own console colors (ANSI or `§` codes) where it has them, made readable on the
+/// dark or light palette.
+pub fn log_markdown(lines: &[LogLine], dark: bool) -> String {
     lines
         .iter()
         .map(|l| {
-            let text = escape_markdown(&l.text);
-            match level_color(l.level) {
-                Some(c) => format!("<font color=\"{c}\">{text}</font>"),
-                None => text,
+            let level = level_color(l.level);
+            if !crate::ansi::has_codes(&l.text) {
+                let text = escape_markdown(&l.text);
+                return match level {
+                    Some(c) => format!("<font color=\"{c}\">{text}</font>"),
+                    None => text,
+                };
             }
+            let mut out = String::new();
+            let mut leading = true;
+            for (style, part) in crate::ansi::runs(&l.text) {
+                let mut text = String::new();
+                escape_markdown_into(&part, &mut leading, &mut text);
+                if text.is_empty() {
+                    continue;
+                }
+                let color = style.color.map(|c| crate::ansi::readable(c, dark));
+                let text = if style.underline { format!("<u>{text}</u>") } else { text };
+                match color.as_deref().or(level) {
+                    Some(c) => out.push_str(&format!("<font color=\"{c}\">{text}</font>")),
+                    None => out.push_str(&text),
+                }
+            }
+            if out.is_empty() {
+                out.push('\u{a0}');
+            }
+            out
         })
         .collect::<Vec<_>>()
         .join("\n\n")
@@ -964,9 +991,28 @@ mod tests {
             LogLine { text: "plain".into(), level: 0 },
             LogLine { text: "> list".into(), level: 3 },
         ];
-        let all = log_markdown(&lines);
+        let all = log_markdown(&lines, true);
         assert_eq!(all, "<font color=\"#d09020\">warn</font>\n\nplain\n\n<font color=\"#4090e0\">\\> list</font>");
         assert!(slint::StyledText::from_markdown(&all).is_ok());
+    }
+
+    #[test]
+    fn console_colors() {
+        // Paper's console with ANSI on: the level and noise checks see the text without codes.
+        let text = "# console output (colors)\n\x1b[33m[12:00:00 WARN]: \x1b[0mslow\n  at x\n[12:00:01 INFO]: §aThere are §c0§a of 20\n\x1b[2m[12:00:02 INFO]: Thread RCON Client /127.0.0.1 started\x1b[0m";
+        let lines = log_lines(text, true);
+        assert_eq!(lines.len(), 3);
+        assert_eq!((lines[0].level, lines[1].level, lines[2].level), (1, 1, 0));
+        let md = log_markdown(&lines, true);
+        let st = slint::StyledText::from_markdown(&md).expect("parses");
+        let shown = format!("{st:?}");
+        for want in ["\"[12:00:00 WARN]: slow\"", "\"\\u{a0}\\u{a0}at x\"", "\"[12:00:01 INFO]: There are 0 of 20\""] {
+            assert!(shown.contains(want), "{want} in {shown}");
+        }
+        assert!(md.contains("#55ff55") && md.contains("#ff5555"), "{md}");
+        // A line made only of codes still takes up a line; § punctuation is escaped.
+        assert_eq!(log_markdown(&[LogLine { text: "\x1b[0m".into(), level: 0 }], false), "\u{a0}");
+        assert!(slint::StyledText::from_markdown(&log_markdown(&[LogLine { text: "§a*x*<b>§n[u]".into(), level: 2 }], false)).is_ok());
     }
 
 

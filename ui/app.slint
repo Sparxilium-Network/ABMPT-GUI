@@ -329,7 +329,11 @@ export component AppWindow inherits Window {
     // #FAFAFA light), which follows the system's choice too.
     out property <bool> dark-colors: Palette.background == #1C1C1C;
     callback edit-text-changed();
-    changed dark-colors => { root.edit-text-changed(); }
+    callback palette-changed(bool);
+    changed dark-colors => {
+        root.edit-text-changed();
+        root.palette-changed(self.dark-colors);
+    }
     // For the review captures: put the editor's cursor or selection somewhere (a new serial applies it).
     in property <{anchor: int, focus: int, serial: int}> edit-select;
     in property <string> files-note;
