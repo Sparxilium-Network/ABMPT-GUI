@@ -232,7 +232,9 @@ fn steps(select: Option<String>) -> Vec<Step> {
             ui.set_selected_name(row.name.clone());
             ui.invoke_select(row.key);
         }));
-        v.push(run(|ui, _| ui.invoke_send_command("list".into())));
+        // ABMPT_GUI_CAPTURE_COMMAND=<command>: sent instead of `list`.
+        let command = std::env::var("ABMPT_GUI_CAPTURE_COMMAND").unwrap_or_else(|_| "list".into());
+        v.push(run(move |ui, _| ui.invoke_send_command(command.clone().into())));
         // let the charts collect a few points (one every 3 s)
         v.extend((0..8).map(|_| Step::Wait));
         v.push(Step::SaveMain("main-console.png"));

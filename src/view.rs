@@ -1010,6 +1010,13 @@ mod tests {
             assert!(shown.contains(want), "{want} in {shown}");
         }
         assert!(md.contains("#55ff55") && md.contains("#ff5555"), "{md}");
+        // As Paper prints on Linux: the level color's reset (`ESC[m`) starts the next line.
+        let text = "# console: showing 3 of 3 matching entries\n\x1b[33;1m[21:21:55 WARN]: careful\n\x1b[m\x1b[31;1m[21:21:56 ERROR]: broken\n\x1b[m[21:21:57 INFO]: \x1b[38;5;9mred\x1b[m fine";
+        let lines = log_lines(text, true);
+        assert_eq!(lines.iter().map(|l| l.level).collect::<Vec<_>>(), [1, 2, 0]);
+        let md = log_markdown(&lines, true);
+        assert!(md.starts_with("<font color=\"#ffff55\">\\[21\\:21\\:55 WARN\\]\\: careful</font>\n\n<font color=\"#ff5555\">"), "{md}");
+        assert!(md.ends_with("INFO\\]\\: <font color=\"#ff5555\">red</font> fine"), "{md}");
         // A line made only of codes still takes up a line; § punctuation is escaped.
         assert_eq!(log_markdown(&[LogLine { text: "\x1b[0m".into(), level: 0 }], false), "\u{a0}");
         assert!(slint::StyledText::from_markdown(&log_markdown(&[LogLine { text: "§a*x*<b>§n[u]".into(), level: 2 }], false)).is_ok());

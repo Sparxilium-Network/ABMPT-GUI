@@ -28,6 +28,10 @@ const ANSI: [usize; 16] = [0, 4, 2, 6, 1, 5, 3, 7, 8, 12, 10, 14, 9, 13, 11, 15]
 pub struct Style {
     pub color: Option<[u8; 3]>,
     pub underline: bool,
+    /// ANSI bold, shown as the bright form of a basic color (as terminals do); not drawn bold.
+    bold: bool,
+    /// The basic ANSI color 0–7 in use, made bright while bold.
+    basic: Option<u8>,
 }
 
 /// True when the line holds an escape character or a `§` code.
@@ -93,7 +97,7 @@ pub fn runs(s: &str) -> Vec<(Style, String)> {
                 let code = code.to_ascii_lowercase();
                 let mut next = style;
                 if let Some(i) = code.to_digit(16) {
-                    next = Style { color: Some(MC[i as usize]), underline: false };
+                    next = Style { color: Some(MC[i as usize]), ..Style::default() };
                 } else if code == 'x' {
                     // §x§r§r§g§g§b§b
                     let mut look = chars.clone();
@@ -107,7 +111,7 @@ pub fn runs(s: &str) -> Vec<(Style, String)> {
                     }
                     if hex.len() == 6 {
                         let v = u32::from_str_radix(&hex, 16).unwrap_or(0);
-                        next = Style { color: Some([(v >> 16) as u8, (v >> 8) as u8, v as u8]), underline: false };
+                        next = Style { color: Some([(v >> 16) as u8, (v >> 8) as u8, v as u8]), ..Style::default() };
                         chars = look;
                         flush(&mut out, &mut text, style);
                         style = next;
@@ -142,11 +146,19 @@ fn sgr(params: &str, st: &mut Style) {
     while i < p.len() {
         match p[i] {
             0 => *st = Style::default(),
+            1 => st.bold = true,
+            22 => st.bold = false,
             4 => st.underline = true,
             24 => st.underline = false,
-            n @ 30..=37 => st.color = Some(MC[ANSI[(n - 30) as usize]]),
-            n @ 90..=97 => st.color = Some(MC[ANSI[(n - 90 + 8) as usize]]),
-            39 => st.color = None,
+            n @ 30..=37 => st.basic = Some((n - 30) as u8),
+            n @ 90..=97 => {
+                st.basic = None;
+                st.color = Some(MC[ANSI[(n - 90 + 8) as usize]]);
+            }
+            39 => {
+                st.basic = None;
+                st.color = None;
+            }
             38 | 48 => {
                 let fg = p[i] == 38;
                 let color = match p.get(i + 1) {
@@ -164,12 +176,16 @@ fn sgr(params: &str, st: &mut Style) {
                     _ => None,
                 };
                 if fg && color.is_some() {
+                    st.basic = None;
                     st.color = color;
                 }
             }
             _ => {}
         }
         i += 1;
+    }
+    if let Some(n) = st.basic {
+        st.color = Some(MC[ANSI[n as usize + if st.bold { 8 } else { 0 }]]);
     }
 }
 
@@ -231,6 +247,8 @@ mod tests {
         assert_eq!(colors("\x1b[38;2;1;2;3mx\x1b[39my"), [(Some([1, 2, 3]), "x"), (None, "y")]);
         assert_eq!(colors("\x1b[38;5;196mx"), [(Some([255, 0, 0]), "x")]);
         assert_eq!(colors("\x1b[48;2;9;9;9;93mx"), [(Some(MC[14]), "x")]);
+        // bold makes a basic color bright, as in terminals; `ESC[m` resets
+        assert_eq!(colors("\x1b[33;1mw\x1b[mx\x1b[31mr\x1b[1mR\x1b[22mr"), [(Some(MC[14]), "w"), (None, "x"), (Some(MC[4]), "r"), (Some(MC[12]), "R"), (Some(MC[4]), "r")]);
         assert_eq!(strip("\x1b[2K\x1b[1;33mwarn\x1b[m\r"), "warn");
         assert_eq!(strip("\x1b[38;2;1;2"), "");
         assert_eq!(strip("plain [12:00 INFO]: hi"), "plain [12:00 INFO]: hi");
